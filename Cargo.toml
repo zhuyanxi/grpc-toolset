@@ -1,0 +1,25 @@
+[package]
+name = "grpc-toolset"
+version = "0.1.0"
+edition = "2024"
+description = "gRPC 消息调试与处理工具集"
+publish = false
+
+[dependencies]
+# Topcoat 仍处于早期实验阶段：crates.io 上的 0.7.0 运行时 API 与主干差异较大，
+# 这里直接锁定主干 commit，保证与文档一致、可复现。
+topcoat = { git = "https://github.com/tokio-rs/topcoat", rev = "4c007a2dbabf45e86bbbcbe9ee0b2da53b214291" }
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+
+prost = "0.14"
+prost-reflect = { version = "0.16", features = ["serde"] }
+prost-types = "0.14"
+protox = "0.9"
+
+base64 = "0.22"
+hex = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.dev]
+debug = false

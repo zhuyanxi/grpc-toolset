@@ -1,0 +1,117 @@
+//! 结果展示用的展示型组件。
+
+use topcoat::{
+    Result,
+    view::{View, component, view},
+};
+
+use crate::pb::{schema, wire};
+
+/// 顶部的指标条。
+#[component]
+pub async fn metrics(items: Vec<(String, String)>) -> Result<impl View> {
+    Ok(view! {
+        <dl class="kv">
+            for (label, value) in items {
+                <div>
+                    <dt>(label)</dt>
+                    <dd>(value)</dd>
+                </div>
+            }
+        </dl>
+    })
+}
+
+/// 提示条，`tone` 取 `err` / `ok` / `info`。
+#[component]
+pub async fn banner(tone: &str, title: &str, body: String) -> Result<impl View> {
+    Ok(view! {
+        <div class=(format!("banner banner-{tone}"))>
+            <div class="banner-title">(title)</div>
+            <div>(body)</div>
+        </div>
+    })
+}
+
+/// 无 schema 解析结果的字段表。
+#[component]
+pub async fn wire_table(rows: Vec<wire::Row>) -> Result<impl View> {
+    Ok(view! {
+        <div class="table-wrap">
+            <table class="ftable">
+                <thead>
+                    <tr>
+                        <th>"字段"</th>
+                        <th>"线类型"</th>
+                        <th>"推断类型"</th>
+                        <th>"值 / 候选解释"</th>
+                        <th>"原始字节"</th>
+                        <th>"偏移"</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    for row in rows {
+                        <tr>
+                            <td class=(format!("path d{}", row.depth.min(4)))>(row.path)</td>
+                            <td class="wire">(row.wire)</td>
+                            <td class="kind">(row.kind)</td>
+                            <td class="val">
+                                (row.value)
+                                <div class="chips">
+                                    for reading in row.readings {
+                                        <span class=(format!("chip{}", if reading.primary { " is-primary" } else { "" }))>
+                                            <b>(reading.label)</b>
+                                            " "
+                                            (reading.value)
+                                        </span>
+                                    }
+                                </div>
+                            </td>
+                            <td class="raw">(row.hex)</td>
+                            <td class="raw">(format!("{:#x}", row.offset))</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    })
+}
+
+/// 有 schema 解析结果的字段表。
+#[component]
+pub async fn schema_table(rows: Vec<schema::Row>) -> Result<impl View> {
+    Ok(view! {
+        <div class="table-wrap">
+            <table class="ftable">
+                <thead>
+                    <tr>
+                        <th>"字段"</th>
+                        <th>"#"</th>
+                        <th>"类型"</th>
+                        <th>"基数"</th>
+                        <th>"值"</th>
+                        <th>"载荷字节"</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    for row in rows {
+                        <tr>
+                            <td class=(format!("path d{}", row.depth.min(4)))>
+                                (row.name)
+                                if !row.note.is_empty() {
+                                    " "
+                                    <span class="badge">(row.note)</span>
+                                }
+                            </td>
+                            <td class="num">(row.number)</td>
+                            <td class="kind">(row.kind)</td>
+                            <td class="wire">(row.cardinality)</td>
+                            <td class="val">(row.value)</td>
+                            <td class="raw">(row.payload_hex.unwrap_or_default())</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    })
+}
