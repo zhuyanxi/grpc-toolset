@@ -280,8 +280,9 @@ fn parse_fields(cursor: &mut Cursor<'_>, end: usize, depth: usize) -> Result<(Ve
                 let len = usize::try_from(len).map_err(|_| {
                     with_offset(format!("长度前缀 {len} 超出可用内存范围"), start)
                 })?;
-                take(cursor, len, "length-delimited 字段")?;
+                take(cursor, len, "length-delimited 字段").map_err(|e| with_offset(e, start))?;
                 let payload = cursor.buf[cursor.pos - len..cursor.pos].to_vec();
+                let text = try_text(&payload);
 
                 fields.push(Field {
                     number,
@@ -289,9 +290,14 @@ fn parse_fields(cursor: &mut Cursor<'_>, end: usize, depth: usize) -> Result<(Ve
                     offset: start,
                     raw: cursor.buf[start..cursor.pos].to_vec(),
                     value: Value::Bytes {
-                        text: try_text(&payload),
+                        // 已经是干净文本时不再提示 packed，避免误导。
+                        packed: if text.is_some() {
+                            None
+                        } else {
+                            try_packed(&payload)
+                        },
                         message: try_message(&payload, depth),
-                        packed: try_packed(&payload),
+                        text,
                         raw: payload,
                     },
                 });
@@ -462,27 +468,32 @@ fn hex_preview(bytes: &[u8]) -> String {
 #[derive(Debug, Clone)]
 pub struct Row {
     pub depth: usize,
+    /// 字段路径，如 `1` 或 `1.3.2`。
     pub path: String,
-    pub number: String,
     pub wire: String,
     pub kind: String,
     pub value: String,
     pub readings: Vec<Reading>,
+    /// 含 tag 在内的完整字节。
     pub hex: String,
     pub offset: usize,
-    pub length: usize,
-    /// 该行是一个嵌套消息 / group 的父节点。
-    pub container: bool,
 }
 
 /// 把解析出的字段树摊平为行列表。
 pub fn flatten(fields: &[Field]) -> Vec<Row> {
     let mut rows = Vec::new();
-    push_rows(fields, &mut rows, String::new(), 0);
+    push_rows(fields, &mut rows, String::new(), 0, 0);
     rows
 }
 
-fn push_rows(fields: &[Field], rows: &mut Vec<Row>, prefix: String, depth: usize) {
+fn push_rows(
+    fields: &[Field],
+    rows: &mut Vec<Row>,
+    prefix: String,
+    depth: usize,
+    // `base`：子缓冲区在父缓冲区中的起始偏移，用于把偏移换算成绝对位置。
+    base: usize,
+) {
     for field in fields {
         let path = if prefix.is_empty() {
             field.number.to_string()
@@ -496,27 +507,89 @@ fn push_rows(fields: &[Field], rows: &mut Vec<Row>, prefix: String, depth: usize
         rows.push(Row {
             depth,
             path: path.clone(),
-            number: field.number.to_string(),
             wire: field.wire.name().to_owned(),
             kind,
             value,
             readings,
             hex: hex::encode(&field.raw),
-            offset: field.offset,
-            length: field.raw.len(),
-            container: matches!(
-                field.value,
-                Value::Group(_) | Value::Bytes { message: Some(_), .. }
-            ),
+            offset: base + field.offset,
         });
 
         match &field.value {
-            Value::Group(children) => push_rows(children, rows, path, depth + 1),
+            // group 的子字段与本层共用缓冲区，偏移已经是绝对的。
+            Value::Group(children) => push_rows(children, rows, path, depth + 1, 0),
+            // 嵌套消息是独立解析的子缓冲区，需要叠加父载荷的起始偏移。
             Value::Bytes {
                 message: Some(children),
+                raw,
                 ..
-            } => push_rows(children, rows, path, depth + 1),
+            } => {
+                let payload_start = field.offset + field.raw.len() - raw.len();
+                push_rows(children, rows, path, depth + 1, payload_start);
+            }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bytes_of(hex: &str) -> Vec<u8> {
+        hex::decode(hex).expect("测试用的十六进制应合法")
+    }
+
+    #[test]
+    fn parses_scalar_fields() {
+        // #1 string "hi"、#2 varint 150、#5 fixed32 1
+        let fields = parse_message(&bytes_of("0a0268691096012d01000000")).expect("应解析成功");
+
+        assert_eq!(fields.len(), 3);
+        assert_eq!(fields[0].number, 1);
+        assert!(matches!(
+            &fields[0].value,
+            Value::Bytes { text: Some(t), .. } if t == "hi"
+        ));
+        assert!(matches!(fields[1].value, Value::Varint(150)));
+        assert!(matches!(fields[2].value, Value::Fixed32(1)));
+    }
+
+    #[test]
+    fn nested_message_becomes_candidate_with_absolute_offsets() {
+        // 顶层 #3 是嵌套消息，内含 #1 string "sh"
+        let fields = parse_message(&bytes_of("1a040a0273 68".replace(' ', "").as_str()))
+            .expect("应解析成功");
+
+        let Value::Bytes { message, .. } = &fields[0].value else {
+            panic!("#3 应是 length-delimited");
+        };
+        let nested = message.as_ref().expect("应识别为嵌套消息");
+        assert_eq!(nested[0].number, 1);
+
+        // 嵌套字段的偏移要换算回顶层缓冲区的绝对位置：tag(1) + len(1) = 2
+        let rows = flatten(&fields);
+        let child = rows.iter().find(|r| r.path == "3.1").expect("应有 3.1 行");
+        assert_eq!(child.offset, 2);
+        assert_eq!(child.depth, 1);
+    }
+
+    #[test]
+    fn varint_offers_several_readings() {
+        let fields = parse_message(&bytes_of("1001")).expect("应解析成功");
+        let readings = fields[0].readings();
+
+        let labels: Vec<&str> = readings.iter().map(|r| r.label.as_str()).collect();
+        assert!(labels.contains(&"uint64"));
+        assert!(labels.contains(&"int64"));
+        // zigzag 解码：1 -> -1
+        assert!(readings.iter().any(|r| r.label == "sint64" && r.value == "-1"));
+    }
+
+    #[test]
+    fn rejects_truncated_input() {
+        // 声明 4 字节，实际只有 2 字节
+        let err = parse_message(&bytes_of("1a046869")).expect_err("应报错");
+        assert!(err.contains("偏移"), "错误里应带偏移信息：{err}");
     }
 }

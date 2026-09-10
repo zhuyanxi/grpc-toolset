@@ -19,14 +19,6 @@ impl Encoding {
             _ => Self::Auto,
         }
     }
-
-    pub fn key(&self) -> &'static str {
-        match self {
-            Self::Auto => "auto",
-            Self::Hex => "hex",
-            Self::Base64 => "base64",
-        }
-    }
 }
 
 /// 把输入的文本载荷解码为字节。
@@ -130,26 +122,6 @@ fn decode_base64(input: &str) -> Result<Vec<u8>, String> {
     }
 
     Err(last_err)
-}
-
-/// 字节 → 十六进制字符串（小写，无分隔符）。
-pub fn to_hex(bytes: &[u8]) -> String {
-    hex::encode(bytes)
-}
-
-/// 字节 → 每字节两位、按 16 字节分组的 hex，便于人工比对。
-pub fn to_hex_grouped(bytes: &[u8], per_group: usize) -> String {
-    bytes
-        .chunks(per_group)
-        .map(|chunk| {
-            chunk
-                .iter()
-                .map(|b| format!("{b:02x}"))
-                .collect::<Vec<_>>()
-                .join(" ")
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
 }
 
 /// 字节 → base64（标准字母表，带 padding）。

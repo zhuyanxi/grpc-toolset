@@ -8,9 +8,13 @@ mod style;
 
 use topcoat::{
     asset::{AssetBundle, RouterBuilderAssetExt},
-    router::{Router, RouterBuilderDiscoverExt},
+    router::{BodyLimit, Router, RouterBuilderDiscoverExt},
     runtime::RouterBuilderRuntimeExt,
 };
+
+/// 运行时端点会连同页面里的信号一起回传（源码 + 载荷 + JSON），
+/// 默认 2 MiB 的上限对大消息偏紧，这里放宽到 32 MiB。
+const RUNTIME_BODY_LIMIT: usize = 32 * 1024 * 1024;
 
 #[tokio::main]
 async fn main() {
@@ -32,6 +36,7 @@ async fn main() {
             .assets(assets)
             .runtime()
             .discover()
+            .layer(BodyLimit::max(RUNTIME_BODY_LIMIT).at("/_topcoat"))
             .build(),
     )
     .await

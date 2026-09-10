@@ -1,4 +1,7 @@
 //! Schema 编解码页：粘贴 .proto 源码，双向转换字节与 JSON。
+//!
+//! 页面持有全部输入状态，并把「已应用的 schema / 目标消息 / 已提交的载荷」
+//! 作为参数传给两个 `#[shard]`，反序列化与序列化各自独立重渲染。
 
 use topcoat::{
     Result,
@@ -66,23 +69,9 @@ enum Phase {
 }
 
 #[page("/schema")]
-async fn schema_page() -> Result<impl View> {
-    Ok(view! {
-        <div class="page-head">
-            <h1 class="page-title">"有 Schema 的序列化与反序列化"</h1>
-            <p class="page-sub">
-                "粘贴 .proto 源码，工具在内存中编译（无需 protoc），再用反射完成双向转换："
-                "字节 → 结构化字段 → JSON，以及 JSON → 字节。字段名、枚举名、嵌套消息、repeated 与 map 都按 schema 还原。"
-            </p>
-        </div>
-
-        workbench()
-    })
-}
-
-#[shard]
-async fn workbench(cx: &Cx) -> Result<impl View> {
+async fn schema_page(cx: &Cx) -> Result<impl View> {
     let proto = signal(cx, || SAMPLE_PROTO.to_owned());
+    let applied = signal(cx, || SAMPLE_PROTO.to_owned());
     let message = signal(cx, || SAMPLE_MESSAGE.to_owned());
 
     let payload = signal(cx, || SAMPLE_PAYLOAD.to_owned());
@@ -92,128 +81,46 @@ async fn workbench(cx: &Cx) -> Result<impl View> {
     let json = signal(cx, || SAMPLE_JSON.to_owned());
     let json_committed = signal(cx, || SAMPLE_JSON.to_owned());
 
-    let proto_text = proto.get();
-    let message_name = message.get();
-    let payload_text = payload_committed.get();
-    let enc = encoding.get();
-    let json_text = json_committed.get();
-
-    // --- 编译 schema -------------------------------------------------------
-    let mut schema_error = String::new();
-    let mut messages: Vec<String> = Vec::new();
-    let mut compiled: Option<pbs::Schema> = None;
-
-    match pbs::compile(&proto_text, "schema.proto") {
-        Ok(parsed) => {
-            messages = parsed.messages().to_vec();
-            compiled = Some(parsed);
-        }
-        Err(err) => schema_error = err,
-    }
-
-    // --- 反序列化 ----------------------------------------------------------
-    let mut decode_phase = Phase::Idle;
-    let mut decode_error = String::new();
-    let mut decode_rows: Vec<pbs::Row> = Vec::new();
-    let mut decode_json = String::new();
-    let mut decode_meta: Vec<(String, String)> = Vec::new();
-
-    if !schema_error.is_empty() {
-        decode_phase = Phase::Failed;
-        decode_error = "schema 尚未编译通过，无法解析".to_owned();
-    } else if !payload_text.trim().is_empty() {
-        match codec::decode(&payload_text, codec::Encoding::parse(&enc)) {
-            Err(err) => {
-                decode_phase = Phase::Failed;
-                decode_error = err;
-            }
-            Ok(bytes) => {
-                match pbs::decode(
-                    compiled.as_ref().expect("schema 已编译通过"),
-                    &message_name,
-                    &bytes,
-                ) {
-                    Ok(decoded) => {
-                        decode_phase = Phase::Done;
-                        decode_meta = vec![
-                            ("消息".to_owned(), decoded.message.clone()),
-                            ("输入字节".to_owned(), bytes.len().to_string()),
-                            ("字段数".to_owned(), decoded.rows.len().to_string()),
-                            (
-                                "未知字段".to_owned(),
-                                if decoded.unknown.is_empty() {
-                                    "无".to_owned()
-                                } else {
-                                    decoded
-                                        .unknown
-                                        .iter()
-                                        .map(|n| format!("#{n}"))
-                                        .collect::<Vec<_>>()
-                                        .join(" ")
-                                },
-                            ),
-                        ];
-                        decode_rows = decoded.rows;
-                        decode_json = decoded.json;
-                    }
-                    Err(err) => {
-                        decode_phase = Phase::Failed;
-                        decode_error = err;
-                    }
-                }
-            }
-        }
-    }
-
-    // --- 序列化 ------------------------------------------------------------
-    let mut encode_phase = Phase::Idle;
-    let mut encode_error = String::new();
-    let mut encode_rows: Vec<pbs::Row> = Vec::new();
-    let mut encode_hex = String::new();
-    let mut encode_b64 = String::new();
-    let mut encode_meta: Vec<(String, String)> = Vec::new();
-
-    if !schema_error.is_empty() {
-        encode_phase = Phase::Failed;
-        encode_error = "schema 尚未编译通过，无法构造消息".to_owned();
-    } else if !json_text.trim().is_empty() {
-        match pbs::encode(
-            compiled.as_ref().expect("schema 已编译通过"),
-            &message_name,
-            &json_text,
-        ) {
-            Ok(encoded) => {
-                encode_phase = Phase::Done;
-                encode_meta = vec![
-                    ("消息".to_owned(), encoded.message.clone()),
-                    ("输出字节".to_owned(), encoded.bytes.to_string()),
-                    ("字段数".to_owned(), encoded.rows.len().to_string()),
-                ];
-                encode_hex = encoded.hex;
-                encode_b64 = encoded.base64;
-                encode_rows = encoded.rows;
-            }
-            Err(err) => {
-                encode_phase = Phase::Failed;
-                encode_error = err;
-            }
-        }
-    }
+    // 服务端读取「已应用」的源码：点击「应用 Schema」时整页重渲染，
+    // 从而刷新编译结果与消息列表。
+    let applied_text = applied.get();
+    let (schema_error, messages) = match pbs::compile(&applied_text, "schema.proto") {
+        Ok(parsed) => (String::new(), parsed.messages().to_vec()),
+        Err(err) => (err, Vec::new()),
+    };
 
     Ok(view! {
+        <div class="page-head">
+            <h1 class="page-title">"有 Schema 的序列化与反序列化"</h1>
+            <p class="page-sub">
+                "粘贴 .proto 源码，工具在内存中编译（无需 protoc），再用反射完成双向转换："
+                "字节 → 结构化字段 → JSON，以及 JSON → 字节。字段名、枚举名、嵌套消息、repeated 与 map 都按 schema 还原。"
+            </p>
+        </div>
+
         <div class="stack">
             <section class="panel">
                 <div class="panel-head">
                     <h2 class="panel-title">"Schema 定义"</h2>
                     <span class="panel-tag">"proto"</span>
                     <div class="panel-actions">
-                        <button class="btn btn-sm" @click=$(|_e| proto.set(SAMPLE_PROTO.to_owned()))>"重置为示例"</button>
-                        <button class="btn btn-sm" @click=$(|_e| proto.set("".to_owned()))>"清空"</button>
+                        <button class="btn btn-sm" @click=$(|_e| proto.set(SAMPLE_PROTO.to_owned()))>
+                            "重置为示例"
+                        </button>
+                        <button class="btn btn-sm" @click=$(|_e| proto.set("".to_owned()))>
+                            "清空"
+                        </button>
+                        <button
+                            class="btn btn-sm btn-primary"
+                            @click=$(|_e| applied.set(proto.get()))
+                        >
+                            "应用 Schema"
+                        </button>
                     </div>
                 </div>
                 <div class="panel-body">
                     <div class="field">
-                        <label class="label" for="schema-src">".proto 源码（改动即时编译）"</label>
+                        <label class="label" for="schema-src">".proto 源码"</label>
                         <textarea
                             id="schema-src"
                             class="textarea proto"
@@ -221,16 +128,17 @@ async fn workbench(cx: &Cx) -> Result<impl View> {
                             :value=$(proto.get())
                             @input=$(|e: Event| proto.set(e.target.value))
                         ></textarea>
+                        <span class="hint">"改动后点击「应用 Schema」编译；标准库 google/protobuf/* 可直接 import"</span>
                     </div>
 
                     if !schema_error.is_empty() {
                         <div class="banner banner-err">
                             <div class="banner-title">"schema 编译失败"</div>
-                            <div>(schema_error.clone())</div>
+                            <div>(schema_error)</div>
                         </div>
                     }
 
-                    if schema_error.is_empty() {
+                    if !messages.is_empty() {
                         <div class="field">
                             <span class="sect-label">"已定义的消息（点击填入目标消息名）"</span>
                             <div class="msgpick">
@@ -258,7 +166,7 @@ async fn workbench(cx: &Cx) -> Result<impl View> {
                                     class="input"
                                     spellcheck="false"
                                     :value=$(message.get())
-                                    @input=$(|e: Event| message.set(e.target.value))
+                                    @change=$(|e: Event| message.set(e.target.value))
                                 >
                             </div>
                             <div class="field">
@@ -295,24 +203,12 @@ async fn workbench(cx: &Cx) -> Result<impl View> {
                         </button>
 
                         <div class="sect">
-                            match decode_phase {
-                                Phase::Idle => <div class="empty">"尚未提交载荷"</div>,
-
-                                Phase::Failed => banner(
-                                    tone: "err",
-                                    title: "反序列化失败",
-                                    body: decode_error,
-                                ),
-
-                                Phase::Done => {
-                                    metrics(items: decode_meta)
-                                    schema_table(rows: decode_rows)
-                                    <div class="sect">
-                                        <p class="sect-label">"JSON"</p>
-                                        <pre class="json">(decode_json)</pre>
-                                    </div>
-                                },
-                            }
+                            decode_result(
+                                proto: $(applied.get()),
+                                message: $(message.get()),
+                                payload: $(payload_committed.get()),
+                                encoding: $(encoding.get()),
+                            )
                         </div>
                     </div>
                 </section>
@@ -324,7 +220,9 @@ async fn workbench(cx: &Cx) -> Result<impl View> {
                     </div>
                     <div class="panel-body">
                         <div class="field">
-                            <label class="label" for="schema-json">"消息 JSON（规范 JSON 映射，int64 也可写字符串）"</label>
+                            <label class="label" for="schema-json">
+                                "消息 JSON（规范 JSON 映射，int64 也可写字符串）"
+                            </label>
                             <textarea
                                 id="schema-json"
                                 class="textarea tall"
@@ -342,35 +240,139 @@ async fn workbench(cx: &Cx) -> Result<impl View> {
                         </button>
 
                         <div class="sect">
-                            match encode_phase {
-                                Phase::Idle => <div class="empty">"尚未提交 JSON"</div>,
-
-                                Phase::Failed => banner(
-                                    tone: "err",
-                                    title: "序列化失败",
-                                    body: encode_error,
-                                ),
-
-                                Phase::Done => {
-                                    metrics(items: encode_meta)
-                                    <div class="sect">
-                                        <p class="sect-label">"hex"</p>
-                                        <pre class="dump">(encode_hex)</pre>
-                                    </div>
-                                    <div class="sect">
-                                        <p class="sect-label">"base64"</p>
-                                        <pre class="dump">(encode_b64)</pre>
-                                    </div>
-                                    <div class="sect">
-                                        <p class="sect-label">"字段结构"</p>
-                                        schema_table(rows: encode_rows)
-                                    </div>
-                                },
-                            }
+                            encode_result(
+                                proto: $(applied.get()),
+                                message: $(message.get()),
+                                json: $(json_committed.get()),
+                            )
                         </div>
                     </div>
                 </section>
             </div>
         </div>
     })
+}
+
+#[shard]
+async fn decode_result(
+    proto: String,
+    message: String,
+    payload: String,
+    encoding: String,
+) -> Result<impl View> {
+    let mut phase = Phase::Idle;
+    let mut error = String::new();
+    let mut rows: Vec<pbs::Row> = Vec::new();
+    let mut json = String::new();
+    let mut meta: Vec<(String, String)> = Vec::new();
+
+    if !payload.trim().is_empty() {
+        phase = Phase::Failed;
+        error = "schema 尚未编译通过，无法解析".to_owned();
+
+        if let Ok(schema) = pbs::compile(&proto, "schema.proto") {
+            match codec::decode(&payload, codec::Encoding::parse(&encoding)) {
+                Err(err) => error = err,
+                Ok(bytes) => match pbs::decode(&schema, &message, &bytes) {
+                    Ok(decoded) => {
+                        phase = Phase::Done;
+                        meta = vec![
+                            ("消息".to_owned(), decoded.message.clone()),
+                            ("输入字节".to_owned(), bytes.len().to_string()),
+                            ("字段数".to_owned(), decoded.rows.len().to_string()),
+                            ("未知字段".to_owned(), unknown_text(&decoded.unknown)),
+                        ];
+                        rows = decoded.rows;
+                        json = decoded.json;
+                    }
+                    Err(err) => error = err,
+                },
+            }
+        }
+    }
+
+    Ok(view! {
+        match phase {
+            Phase::Idle => <div class="empty">"尚未提交载荷"</div>,
+
+            Phase::Failed => banner(tone: "err", title: "反序列化失败", body: error),
+
+            Phase::Done => {
+                metrics(items: meta)
+                schema_table(rows: rows)
+                <div class="sect">
+                    <p class="sect-label">"JSON"</p>
+                    <pre class="json">(json)</pre>
+                </div>
+            },
+        }
+    })
+}
+
+#[shard]
+async fn encode_result(proto: String, message: String, json: String) -> Result<impl View> {
+    let mut phase = Phase::Idle;
+    let mut error = String::new();
+    let mut rows: Vec<pbs::Row> = Vec::new();
+    let mut hex = String::new();
+    let mut base64 = String::new();
+    let mut meta: Vec<(String, String)> = Vec::new();
+
+    if !json.trim().is_empty() {
+        phase = Phase::Failed;
+        error = "schema 尚未编译通过，无法构造消息".to_owned();
+
+        if let Ok(schema) = pbs::compile(&proto, "schema.proto") {
+            match pbs::encode(&schema, &message, &json) {
+                Ok(encoded) => {
+                    phase = Phase::Done;
+                    meta = vec![
+                        ("消息".to_owned(), encoded.message.clone()),
+                        ("输出字节".to_owned(), encoded.bytes.to_string()),
+                        ("字段数".to_owned(), encoded.rows.len().to_string()),
+                    ];
+                    hex = encoded.hex;
+                    base64 = encoded.base64;
+                    rows = encoded.rows;
+                }
+                Err(err) => error = err,
+            }
+        }
+    }
+
+    Ok(view! {
+        match phase {
+            Phase::Idle => <div class="empty">"尚未提交 JSON"</div>,
+
+            Phase::Failed => banner(tone: "err", title: "序列化失败", body: error),
+
+            Phase::Done => {
+                metrics(items: meta)
+                <div class="sect">
+                    <p class="sect-label">"hex"</p>
+                    <pre class="dump">(hex)</pre>
+                </div>
+                <div class="sect">
+                    <p class="sect-label">"base64"</p>
+                    <pre class="dump">(base64)</pre>
+                </div>
+                <div class="sect">
+                    <p class="sect-label">"字段结构"</p>
+                    schema_table(rows: rows)
+                </div>
+            },
+        }
+    })
+}
+
+fn unknown_text(unknown: &[u32]) -> String {
+    if unknown.is_empty() {
+        "无".to_owned()
+    } else {
+        unknown
+            .iter()
+            .map(|n| format!("#{n}"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
 }

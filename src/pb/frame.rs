@@ -19,12 +19,6 @@ pub struct Frame {
     pub problem: Option<String>,
 }
 
-impl Frame {
-    pub fn ok(&self) -> bool {
-        self.problem.is_none()
-    }
-}
-
 /// 猜测字节流是否为 gRPC 分帧格式。
 ///
 /// 判据：至少 5 字节、首字节为 0 或 1、后续 4 字节大端长度恰好等于剩余字节数。

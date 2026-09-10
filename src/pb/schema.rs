@@ -160,7 +160,6 @@ pub fn encode(schema: &Schema, message_name: &str, json: &str) -> Result<Encoded
 #[derive(Debug, Clone)]
 pub struct Row {
     pub depth: usize,
-    pub path: String,
     pub number: String,
     pub name: String,
     pub kind: String,
@@ -168,7 +167,6 @@ pub struct Row {
     pub value: String,
     /// 该字段单独编码后的字节（message / string / bytes 才有）。
     pub payload_hex: Option<String>,
-    pub container: bool,
     /// packed / oneof 之类的附加标记，没有则为空串。
     pub note: String,
 }
@@ -220,7 +218,6 @@ fn push_fields(
 
         rows.push(Row {
             depth,
-            path: path.clone(),
             number: field.number().to_string(),
             name: field.name().to_owned(),
             kind,
@@ -231,7 +228,6 @@ fn push_fields(
             } else {
                 None
             },
-            container: child.is_some(),
             note: note.unwrap_or_default(),
         });
 

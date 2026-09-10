@@ -1,4 +1,7 @@
 //! 无 Schema 解析页：输入载荷 → 启发式还原字段树。
+//!
+//! 页面持有全部状态（signals），把待解析的快照作为参数传给 `#[shard]`，
+//! 因此只有结果面板会在服务端重渲染，输入区不受影响。
 
 use topcoat::{
     Result,
@@ -38,7 +41,14 @@ enum Phase {
 }
 
 #[page("/wire")]
-async fn wire_page() -> Result<impl View> {
+async fn wire_page(cx: &Cx) -> Result<impl View> {
+    // 输入框草稿：只在浏览器里读写，服务端不读，因此打字不会触发任何请求。
+    let payload = signal(cx, String::new);
+    // 点击「解析载荷」后提交的快照：作为参数传给 shard，变化即触发结果区重渲染。
+    let committed = signal(cx, String::new);
+    let encoding = signal(cx, || "auto".to_owned());
+    let framing = signal(cx, || "auto".to_owned());
+
     Ok(view! {
         <div class="page-head">
             <h1 class="page-title">"无 Schema 反序列化"</h1>
@@ -48,45 +58,6 @@ async fn wire_page() -> Result<impl View> {
             </p>
         </div>
 
-        workbench()
-    })
-}
-
-#[shard]
-async fn workbench(cx: &Cx) -> Result<impl View> {
-    // 输入框的当前内容：只在浏览器里读写，服务端不读，避免每次按键都回服务端。
-    let payload = signal(cx, String::new);
-    // 点击"解析"后提交的快照：服务端读取它，因此变化会触发本 shard 重渲染。
-    let committed = signal(cx, String::new);
-    let encoding = signal(cx, || "auto".to_owned());
-    let framing = signal(cx, || "auto".to_owned());
-
-    let input = committed.get();
-    let enc = encoding.get();
-    let mode = framing.get();
-
-    let mut phase = Phase::Idle;
-    let mut error: Option<String> = None;
-    let mut frames: Vec<FrameOut> = Vec::new();
-    let mut summary: Vec<(String, String)> = Vec::new();
-    let mut dump = String::new();
-
-    if !input.trim().is_empty() {
-        match analyze(&input, &enc, &mode) {
-            Err(err) => {
-                phase = Phase::Failed;
-                error = Some(err);
-            }
-            Ok(out) => {
-                phase = Phase::Done;
-                summary = out.summary;
-                frames = out.frames;
-                dump = out.dump;
-            }
-        }
-    }
-
-    Ok(view! {
         <div class="grid">
             <section class="panel">
                 <div class="panel-head">
@@ -124,7 +95,9 @@ async fn workbench(cx: &Cx) -> Result<impl View> {
                             :value=$(payload.get())
                             @input=$(|e: Event| payload.set(e.target.value))
                         ></textarea>
-                        <span class="hint">"支持 0a 05 …、0a:05:…、\\x0a\\x05 以及标准 / URL 安全的 base64"</span>
+                        <span class="hint">
+                            "支持 0a 05 …、0a:05:…、\\x0a\\x05 以及标准 / URL 安全的 base64"
+                        </span>
                     </div>
 
                     <div class="row-2">
@@ -171,60 +144,92 @@ async fn workbench(cx: &Cx) -> Result<impl View> {
                     <span class="panel-tag">"output"</span>
                 </div>
                 <div class="panel-body">
-                    match phase {
-                        Phase::Idle => <div class="empty">
-                            "尚未提交载荷。粘贴内容后点击「解析载荷」，或点「载入示例」直接看效果。"
-                        </div>,
-
-                        Phase::Failed => banner(
-                            tone: "err",
-                            title: "解析失败",
-                            body: error.unwrap_or_default(),
-                        ),
-
-                        Phase::Done => {
-                            metrics(items: summary)
-
-                            <div class="sect">
-                                for frame_out in frames {
-                                    <div class="frame-block">
-                                        <div class="frame-head">
-                                            <span>"帧 #"(frame_out.index)</span>
-                                            <span>"偏移 "(format!("{:#x}", frame_out.offset))</span>
-                                            <span class=(badge_class(!frame_out.problem_text.is_empty() || !frame_out.error_text.is_empty()))>
-                                                (frame_status(&frame_out))
-                                            </span>
-                                            <span>"声明长度 "(frame_out.declared)" / 实际 "(frame_out.actual)" 字节"</span>
-                                            if frame_out.compressed {
-                                                <span class="badge badge-warn">"已压缩"</span>
-                                            }
-                                            <span>"嵌套深度 "(frame_out.depth)</span>
-                                        </div>
-                                        if !frame_out.error_text.is_empty() {
-                                            <div class="banner banner-err">(frame_out.error_text)</div>
-                                        }
-                                        if !frame_out.problem_text.is_empty() {
-                                            <div class="banner banner-info">(frame_out.problem_text)</div>
-                                        }
-                                        if frame_out.rows.is_empty() {
-                                            <div class="empty">"该帧没有解析出任何字段"</div>
-                                        }
-                                        if !frame_out.rows.is_empty() {
-                                            wire_table(rows: frame_out.rows)
-                                        }
-                                    </div>
-                                }
-                            </div>
-
-                            <div class="sect">
-                                <p class="sect-label">"原始字节"</p>
-                                <pre class="dump">(dump)</pre>
-                            </div>
-                        },
-                    }
+                    wire_result(
+                        payload: $(committed.get()),
+                        encoding: $(encoding.get()),
+                        framing: $(framing.get()),
+                    )
                 </div>
             </section>
         </div>
+    })
+}
+
+#[shard]
+async fn wire_result(payload: String, encoding: String, framing: String) -> Result<impl View> {
+    let mut phase = Phase::Idle;
+    let mut error = String::new();
+    let mut frames: Vec<FrameOut> = Vec::new();
+    let mut summary: Vec<(String, String)> = Vec::new();
+    let mut dump = String::new();
+
+    if !payload.trim().is_empty() {
+        match analyze(&payload, &encoding, &framing) {
+            Err(err) => {
+                phase = Phase::Failed;
+                error = err;
+            }
+            Ok(out) => {
+                phase = Phase::Done;
+                summary = out.summary;
+                frames = out.frames;
+                dump = out.dump;
+            }
+        }
+    }
+
+    Ok(view! {
+        match phase {
+            Phase::Idle => <div class="empty">
+                "尚未提交载荷。粘贴内容后点击「解析载荷」，或点「载入示例」直接看效果。"
+            </div>,
+
+            Phase::Failed => banner(
+                tone: "err",
+                title: "解析失败",
+                body: error,
+            ),
+
+            Phase::Done => {
+                metrics(items: summary)
+
+                <div class="sect">
+                    for out in frames {
+                        <div class="frame-block">
+                            <div class="frame-head">
+                                <span>"帧 #"(out.index)</span>
+                                <span>"偏移 "(format!("{:#x}", out.offset))</span>
+                                <span class=(badge_class(!out.problem_text.is_empty() || !out.error_text.is_empty()))>
+                                    (frame_status(&out))
+                                </span>
+                                <span>"声明长度 "(out.declared)" / 实际 "(out.actual)" 字节"</span>
+                                if out.compressed {
+                                    <span class="badge badge-warn">"已压缩"</span>
+                                }
+                                <span>"嵌套深度 "(out.depth)</span>
+                            </div>
+                            if !out.error_text.is_empty() {
+                                <div class="banner banner-err">(out.error_text)</div>
+                            }
+                            if !out.problem_text.is_empty() {
+                                <div class="banner banner-info">(out.problem_text)</div>
+                            }
+                            if out.rows.is_empty() {
+                                <div class="empty">"该帧没有解析出任何字段"</div>
+                            }
+                            if !out.rows.is_empty() {
+                                wire_table(rows: out.rows)
+                            }
+                        </div>
+                    }
+                </div>
+
+                <div class="sect">
+                    <p class="sect-label">"原始字节"</p>
+                    <pre class="dump">(dump)</pre>
+                </div>
+            },
+        }
     })
 }
 
@@ -264,15 +269,7 @@ fn analyze(input: &str, enc: &str, mode: &str) -> Result<Output, String> {
 
     if framed {
         for raw in frame::parse_frames(&bytes) {
-            let (rows, error, depth) = match wire::parse_message(&raw.payload) {
-                Ok(fields) => {
-                    let rows = wire::flatten(&fields);
-                    let depth = rows.iter().map(|r| r.depth).max().unwrap_or(0) + 1;
-                    (rows, None, depth)
-                }
-                Err(err) => (Vec::new(), Some(err), 0),
-            };
-
+            let (rows, error, depth) = decode_message(&raw.payload);
             total_fields += rows.len();
             max_depth = max_depth.max(depth);
 
@@ -289,15 +286,7 @@ fn analyze(input: &str, enc: &str, mode: &str) -> Result<Output, String> {
             });
         }
     } else {
-        let (rows, error, depth) = match wire::parse_message(&bytes) {
-            Ok(fields) => {
-                let rows = wire::flatten(&fields);
-                let depth = rows.iter().map(|r| r.depth).max().unwrap_or(0) + 1;
-                (rows, None, depth)
-            }
-            Err(err) => (Vec::new(), Some(err), 0),
-        };
-
+        let (rows, error, depth) = decode_message(&bytes);
         total_fields = rows.len();
         max_depth = depth;
 
@@ -326,10 +315,7 @@ fn analyze(input: &str, enc: &str, mode: &str) -> Result<Output, String> {
         ),
         ("字段数".to_owned(), total_fields.to_string()),
         ("最大嵌套".to_owned(), format!("{max_depth} 层")),
-        (
-            "base64".to_owned(),
-            codec::to_base64(&bytes),
-        ),
+        ("base64".to_owned(), codec::to_base64(&bytes)),
     ];
 
     Ok(Output {
@@ -337,4 +323,16 @@ fn analyze(input: &str, enc: &str, mode: &str) -> Result<Output, String> {
         frames: frames_out,
         dump: codec::hexdump(&bytes),
     })
+}
+
+/// 解析一段消息，返回（行、错误、嵌套深度）。
+fn decode_message(bytes: &[u8]) -> (Vec<wire::Row>, Option<String>, usize) {
+    match wire::parse_message(bytes) {
+        Ok(fields) => {
+            let rows = wire::flatten(&fields);
+            let depth = rows.iter().map(|r| r.depth).max().unwrap_or(0) + 1;
+            (rows, None, depth)
+        }
+        Err(err) => (Vec::new(), Some(err), 0),
+    }
 }
