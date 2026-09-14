@@ -2,8 +2,13 @@
 name = "grpc-toolset"
 version = "0.1.0"
 edition = "2024"
+build = "build.rs"
 description = "gRPC 消息调试与处理工具集"
 publish = false
+
+[features]
+default = []
+icp = []
 
 [dependencies]
 # Topcoat 仍处于早期实验阶段：crates.io 上的 0.7.0 运行时 API 与主干差异较大，
@@ -20,6 +25,10 @@ base64 = "0.22"
 hex = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+[build-dependencies]
+serde_json = "1"
+sha2 = "0.10"
 
 [profile.dev]
 debug = false

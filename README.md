@@ -32,12 +32,25 @@
 topcoat dev          # 推荐：自动打包资源 + 热重载，默认 http://127.0.0.1:3000
 ```
 
-或者手动跑（signals / shards 依赖运行时脚本，它是以 asset 形式提供的，必须先打包）：
+或者直接构建并运行。运行时脚本会在编译阶段嵌入二进制，无需额外复制 `assets/` 目录：
 
 ```sh
-topcoat asset bundle
 cargo run
 ```
+
+默认构建不包含备案号；需要将备案号链接编译进站点时，使用 `icp` feature：
+
+```sh
+cargo run --features icp
+```
+
+发布版本：
+
+```sh
+cargo build --release --features icp
+```
+
+生成的 `target/release/grpc-toolset` 可单独部署运行。
 
 切换端口：`HOST=0.0.0.0 PORT=8080 topcoat dev`
 

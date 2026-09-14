@@ -44,8 +44,12 @@ pub fn parse_frames(bytes: &[u8]) -> Vec<Frame> {
 
     while pos + 5 <= bytes.len() {
         let flag = bytes[pos];
-        let declared_len =
-            u32::from_be_bytes([bytes[pos + 1], bytes[pos + 2], bytes[pos + 3], bytes[pos + 4]]);
+        let declared_len = u32::from_be_bytes([
+            bytes[pos + 1],
+            bytes[pos + 2],
+            bytes[pos + 3],
+            bytes[pos + 4],
+        ]);
 
         let start = pos + 5;
         let available = bytes.len() - start;

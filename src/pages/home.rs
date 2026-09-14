@@ -7,9 +7,17 @@ use topcoat::{
 };
 
 const WIRE_TYPES: [(&str, &str, &str); 6] = [
-    ("0", "varint", "int32 / int64 / uint32 / uint64 / sint32 / sint64 / bool / enum"),
+    (
+        "0",
+        "varint",
+        "int32 / int64 / uint32 / uint64 / sint32 / sint64 / bool / enum",
+    ),
     ("1", "64-bit", "fixed64 / sfixed64 / double"),
-    ("2", "length-delimited", "string / bytes / 嵌套消息 / packed 重复字段"),
+    (
+        "2",
+        "length-delimited",
+        "string / bytes / 嵌套消息 / packed 重复字段",
+    ),
     ("3", "start group", "group（已废弃，proto2 遗留）"),
     ("4", "end group", "group 结束标记（已废弃）"),
     ("5", "32-bit", "fixed32 / sfixed32 / float"),

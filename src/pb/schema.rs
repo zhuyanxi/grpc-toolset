@@ -232,13 +232,7 @@ fn push_fields(
         });
 
         if let Some(nested) = child {
-            push_fields(
-                &nested.descriptor(),
-                &nested,
-                rows,
-                path,
-                depth + 1,
-            );
+            push_fields(&nested.descriptor(), &nested, rows, path, depth + 1);
         }
     }
 }

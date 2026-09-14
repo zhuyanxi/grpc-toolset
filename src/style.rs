@@ -1,6 +1,9 @@
 //! 站点样式，作为静态路由直接输出（不依赖资源打包流水线）。
 
-use topcoat::{Result, router::{content::Css, route}};
+use topcoat::{
+    Result,
+    router::{content::Css, route},
+};
 
 pub const CSS: &str = r##"
 :root {
@@ -28,6 +31,7 @@ pub const CSS: &str = r##"
 html, body {
   margin: 0;
   padding: 0;
+  min-height: 100vh;
   background: var(--bg);
   color: var(--fg);
   font-family: var(--sans);
@@ -35,6 +39,8 @@ html, body {
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
 }
+
+body { display: flex; flex-direction: column; }
 
 a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
@@ -112,6 +118,8 @@ a:hover { text-decoration: underline; }
 /* ---------- 布局 ---------- */
 
 .shell {
+  flex: 1;
+  width: 100%;
   max-width: 1520px;
   margin: 0 auto;
   padding: 24px;
@@ -491,6 +499,13 @@ footer.foot {
   font-size: 11.5px;
   font-family: var(--mono);
   border-top: 1px solid var(--line-soft);
+}
+
+.foot-note { text-align: left; }
+
+.foot-icp {
+  margin-top: 8px;
+  text-align: center;
 }
 "##;
 

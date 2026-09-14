@@ -244,7 +244,11 @@ fn frame_status(frame: &FrameOut) -> String {
 }
 
 fn badge_class(bad: bool) -> &'static str {
-    if bad { "badge badge-err" } else { "badge badge-ok" }
+    if bad {
+        "badge badge-err"
+    } else {
+        "badge badge-ok"
+    }
 }
 
 struct Output {

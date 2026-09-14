@@ -90,7 +90,11 @@ impl Field {
             Value::Fixed64(v) => {
                 let mut out = vec![Reading::new("fixed64", v.to_string(), true)];
                 out.push(Reading::new("sfixed64", (*v as i64).to_string(), false));
-                out.push(Reading::new("double", format_double(f64::from_bits(*v)), false));
+                out.push(Reading::new(
+                    "double",
+                    format_double(f64::from_bits(*v)),
+                    false,
+                ));
                 out.push(Reading::new(
                     "hex",
                     format!("{:016x}", v.swap_bytes()),
@@ -101,7 +105,11 @@ impl Field {
             Value::Fixed32(v) => {
                 let mut out = vec![Reading::new("fixed32", v.to_string(), true)];
                 out.push(Reading::new("sfixed32", (*v as i32).to_string(), false));
-                out.push(Reading::new("float", format_float(f32::from_bits(*v)), false));
+                out.push(Reading::new(
+                    "float",
+                    format_float(f32::from_bits(*v)),
+                    false,
+                ));
                 out.push(Reading::new(
                     "hex",
                     format!("{:08x}", v.swap_bytes()),
@@ -220,7 +228,11 @@ impl Cursor<'_> {
 
 const MAX_DEPTH: usize = 12;
 
-fn parse_fields(cursor: &mut Cursor<'_>, end: usize, depth: usize) -> Result<(Vec<Field>, Stop), String> {
+fn parse_fields(
+    cursor: &mut Cursor<'_>,
+    end: usize,
+    depth: usize,
+) -> Result<(Vec<Field>, Stop), String> {
     let mut fields = Vec::new();
 
     while cursor.pos < end {
@@ -229,7 +241,10 @@ fn parse_fields(cursor: &mut Cursor<'_>, end: usize, depth: usize) -> Result<(Ve
         let number = tag >> 3;
 
         let Some(wire) = WireType::from_tag(tag) else {
-            return Err(with_offset("无效的线类型（tag 低 3 位为 6 或 7）".to_owned(), start));
+            return Err(with_offset(
+                "无效的线类型（tag 低 3 位为 6 或 7）".to_owned(),
+                start,
+            ));
         };
 
         if number == 0 {
@@ -277,9 +292,8 @@ fn parse_fields(cursor: &mut Cursor<'_>, end: usize, depth: usize) -> Result<(Ve
             }
             WireType::LengthDelimited => {
                 let len = read_varint(cursor).map_err(|e| with_offset(e, start))?;
-                let len = usize::try_from(len).map_err(|_| {
-                    with_offset(format!("长度前缀 {len} 超出可用内存范围"), start)
-                })?;
+                let len = usize::try_from(len)
+                    .map_err(|_| with_offset(format!("长度前缀 {len} 超出可用内存范围"), start))?;
                 take(cursor, len, "length-delimited 字段").map_err(|e| with_offset(e, start))?;
                 let payload = cursor.buf[cursor.pos - len..cursor.pos].to_vec();
                 let text = try_text(&payload);
@@ -310,8 +324,8 @@ fn parse_fields(cursor: &mut Cursor<'_>, end: usize, depth: usize) -> Result<(Ve
                     ));
                 }
 
-                let (children, stop) = parse_fields(cursor, end, depth + 1)
-                    .map_err(|e| with_offset(e, start))?;
+                let (children, stop) =
+                    parse_fields(cursor, end, depth + 1).map_err(|e| with_offset(e, start))?;
 
                 match stop {
                     Stop::EndGroup(closed) if closed == number => {}
@@ -405,8 +419,8 @@ fn try_message(bytes: &[u8], depth: usize) -> Option<Vec<Field>> {
     let fields = parse_message(bytes).ok()?;
 
     // 一个字段都没有、或字段号明显越界，通常说明这只是普通字节串。
-    let plausible = !fields.is_empty()
-        && fields.iter().all(|f| (1..=536_870_911).contains(&f.number));
+    let plausible =
+        !fields.is_empty() && fields.iter().all(|f| (1..=536_870_911).contains(&f.number));
 
     plausible.then_some(fields)
 }
@@ -445,7 +459,11 @@ fn format_double(value: f64) -> String {
     }
 
     let text = format!("{value:?}");
-    if text.contains('.') { text } else { format!("{text}.0") }
+    if text.contains('.') {
+        text
+    } else {
+        format!("{text}.0")
+    }
 }
 
 fn format_float(value: f32) -> String {
@@ -455,7 +473,11 @@ fn format_float(value: f32) -> String {
 fn hex_preview(bytes: &[u8]) -> String {
     const MAX: usize = 24;
     let shown = &bytes[..bytes.len().min(MAX)];
-    let mut text = shown.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" ");
+    let mut text = shown
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<Vec<_>>()
+        .join(" ");
 
     if bytes.len() > MAX {
         text.push_str(" …");
@@ -583,7 +605,11 @@ mod tests {
         assert!(labels.contains(&"uint64"));
         assert!(labels.contains(&"int64"));
         // zigzag 解码：1 -> -1
-        assert!(readings.iter().any(|r| r.label == "sint64" && r.value == "-1"));
+        assert!(
+            readings
+                .iter()
+                .any(|r| r.label == "sint64" && r.value == "-1")
+        );
     }
 
     #[test]

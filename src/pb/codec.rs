@@ -56,9 +56,8 @@ fn decode_auto(input: &str) -> Result<Vec<u8>, String> {
 
     match decode_base64(input) {
         Ok(bytes) => Ok(bytes),
-        Err(b64_err) => decode_hex(input).map_err(|hex_err| {
-            format!("base64 解码失败：{b64_err}；hex 解码失败：{hex_err}")
-        }),
+        Err(b64_err) => decode_hex(input)
+            .map_err(|hex_err| format!("base64 解码失败：{b64_err}；hex 解码失败：{hex_err}")),
     }
 }
 
@@ -154,7 +153,13 @@ pub fn hexdump(bytes: &[u8]) -> String {
 
         let ascii: String = chunk
             .iter()
-            .map(|b| if b.is_ascii_graphic() { *b as char } else { '.' })
+            .map(|b| {
+                if b.is_ascii_graphic() {
+                    *b as char
+                } else {
+                    '.'
+                }
+            })
             .collect();
 
         out.push_str(&format!("{offset:08x}  {hex_part}  |{ascii}|\n"));

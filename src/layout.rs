@@ -13,6 +13,8 @@ const NAV: [(&str, &str); 3] = [
     ("/schema", "Schema 编解码"),
 ];
 
+const FOOTER_NOTE: &str = "无 schema 解析基于线格式启发式推断，结果仅供参考；有 schema 路径由 protox + prost-reflect 动态编译，无需 protoc。";
+
 /// 根布局：所有页面共享的文档骨架与导航。
 #[layout("/")]
 async fn root(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
@@ -47,11 +49,32 @@ async fn root(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
 
                 <main class="shell">(slot)</main>
 
-                <footer class="foot">
-                    "无 schema 解析基于线格式启发式推断，结果仅供参考；有 schema 路径由 protox + prost-reflect 动态编译，无需 protoc。"
-                </footer>
+                site_footer()
             </body>
         </html>
+    })
+}
+
+#[cfg(feature = "icp")]
+#[component]
+async fn site_footer() -> Result<impl View> {
+    Ok(view! {
+        <footer class="foot">
+            <div class="foot-note">(FOOTER_NOTE)</div>
+            <div class="foot-icp">
+                <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">"蜀ICP备2026053023号"</a>
+            </div>
+        </footer>
+    })
+}
+
+#[cfg(not(feature = "icp"))]
+#[component]
+async fn site_footer() -> Result<impl View> {
+    Ok(view! {
+        <footer class="foot">
+            <div class="foot-note">(FOOTER_NOTE)</div>
+        </footer>
     })
 }
 
