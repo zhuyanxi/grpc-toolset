@@ -7,8 +7,6 @@ use std::{
 use sha2::Digest;
 
 fn main() {
-    configure_icp();
-
     let runtime_script = find_runtime_script();
     println!("cargo:rerun-if-changed={}", runtime_script.display());
 
@@ -35,23 +33,6 @@ fn main() {
 
     println!("cargo:rustc-env=TOPCOAT_RUNTIME_ASSET_FILE={file}");
     println!("cargo:rustc-env=TOPCOAT_RUNTIME_ASSET_HASH={hash}");
-}
-
-fn configure_icp() {
-    const ICP_ENV: &str = "GRPC_TOOLSET_ICP_NUMBER";
-
-    println!("cargo:rerun-if-env-changed={ICP_ENV}");
-
-    if env::var_os("CARGO_FEATURE_ICP").is_some() {
-        let number = env::var(ICP_ENV)
-            .ok()
-            .filter(|value| !value.trim().is_empty())
-            .unwrap_or_else(|| {
-                panic!("feature `icp` requires the compile-time environment variable {ICP_ENV}")
-            });
-
-        println!("cargo:rustc-env={ICP_ENV}={number}");
-    }
 }
 
 fn find_runtime_script() -> PathBuf {

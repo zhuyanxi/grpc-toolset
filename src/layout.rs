@@ -1,5 +1,7 @@
 //! 站点外壳：顶栏、导航与页面骨架。
 
+use std::env;
+
 use topcoat::{
     Result,
     context::Cx,
@@ -19,14 +21,14 @@ const NAV: [(&str, &str, &str); 3] = [
 const FOOTER_NOTE_ZH: &str = "无 schema 解析基于线格式启发式推断，结果仅供参考；有 schema 路径由 protox + prost-reflect 动态编译，无需 protoc。";
 const FOOTER_NOTE_EN: &str = "Schema-free parsing uses wire-format heuristics; results are for reference. Schema mode uses protox + prost-reflect dynamic compilation without protoc.";
 
-#[cfg(feature = "icp")]
-const ICP_NUMBER: &str = env!("GRPC_TOOLSET_ICP_NUMBER");
-
 /// 根布局：所有页面共享的文档骨架与导航。
 #[layout("/")]
 async fn root(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
     let current = uri(cx).path().to_owned();
     let language = language_from_request(cx);
+    let icp_number = env::var("GRPC_TOOLSET_ICP_NUMBER")
+        .ok()
+        .filter(|value| !value.trim().is_empty());
     let meta = page_meta(&current);
     let canonical = canonical_url(&current, language);
     let chinese_url = localized_url(&current, Language::Chinese);
@@ -83,31 +85,22 @@ async fn root(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
 
                 <main class="shell">(slot)</main>
 
-                site_footer(language: language)
+                site_footer(language: language, icp_number: icp_number)
             </body>
         </html>
     })
 }
 
-#[cfg(feature = "icp")]
 #[component]
-async fn site_footer(language: Language) -> Result<impl View> {
+async fn site_footer(language: Language, icp_number: Option<String>) -> Result<impl View> {
     Ok(view! {
         <footer class="foot">
             <div class="foot-note">(language.text(FOOTER_NOTE_ZH, FOOTER_NOTE_EN))</div>
-            <div class="foot-icp">
-                <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">(ICP_NUMBER)</a>
-            </div>
-        </footer>
-    })
-}
-
-#[cfg(not(feature = "icp"))]
-#[component]
-async fn site_footer(language: Language) -> Result<impl View> {
-    Ok(view! {
-        <footer class="foot">
-            <div class="foot-note">(language.text(FOOTER_NOTE_ZH, FOOTER_NOTE_EN))</div>
+            if let Some(icp_number) = icp_number {
+                <div class="foot-icp">
+                    <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">(icp_number)</a>
+                </div>
+            }
         </footer>
     })
 }

@@ -40,19 +40,11 @@ You can also build and run directly. The runtime script is embedded into the bin
 cargo run
 ```
 
-The default build does not include ICP filing information. Open-source builds contain no site-specific filing information; when deploying your own site, provide the filing number at compile time and enable the `icp` feature:
-
-```sh
-GRPC_TOOLSET_ICP_NUMBER='your ICP filing number' cargo run --features icp
-```
-
 For a release build:
 
 ```sh
-GRPC_TOOLSET_ICP_NUMBER='your ICP filing number' cargo build --release --features icp
+cargo build --release
 ```
-
-The build fails if `icp` is enabled without `GRPC_TOOLSET_ICP_NUMBER`.
 
 The resulting `target/release/grpc-toolset` binary can be deployed on its own.
 
