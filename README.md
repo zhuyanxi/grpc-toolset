@@ -38,17 +38,19 @@ topcoat dev          # 推荐：自动打包资源 + 热重载，默认 http://1
 cargo run
 ```
 
-默认构建不包含备案号；需要将备案号链接编译进站点时，使用 `icp` feature：
+默认构建不包含备案号。开源构建不包含任何站点备案信息；部署自己的站点时，通过编译时环境变量传入备案号，并启用 `icp` feature：
 
 ```sh
-cargo run --features icp
+GRPC_TOOLSET_ICP_NUMBER='your ICP filing number' cargo run --features icp
 ```
 
 发布版本：
 
 ```sh
-cargo build --release --features icp
+GRPC_TOOLSET_ICP_NUMBER='your ICP filing number' cargo build --release --features icp
 ```
+
+启用 `icp` feature 却未设置 `GRPC_TOOLSET_ICP_NUMBER` 时，构建会直接失败。
 
 生成的 `target/release/grpc-toolset` 可单独部署运行。
 

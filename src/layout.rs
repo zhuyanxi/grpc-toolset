@@ -18,6 +18,9 @@ const NAV: [(&str, &str, &str); 3] = [
 const FOOTER_NOTE_ZH: &str = "无 schema 解析基于线格式启发式推断，结果仅供参考；有 schema 路径由 protox + prost-reflect 动态编译，无需 protoc。";
 const FOOTER_NOTE_EN: &str = "Schema-free parsing uses wire-format heuristics; results are for reference. Schema mode uses protox + prost-reflect dynamic compilation without protoc.";
 
+#[cfg(feature = "icp")]
+const ICP_NUMBER: &str = env!("GRPC_TOOLSET_ICP_NUMBER");
+
 /// 根布局：所有页面共享的文档骨架与导航。
 #[layout("/")]
 async fn root(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
@@ -72,7 +75,7 @@ async fn site_footer(language: Language) -> Result<impl View> {
         <footer class="foot">
             <div class="foot-note">(language.text(FOOTER_NOTE_ZH, FOOTER_NOTE_EN))</div>
             <div class="foot-icp">
-                <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">"蜀ICP备2026053023号"</a>
+                <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">(ICP_NUMBER)</a>
             </div>
         </footer>
     })
