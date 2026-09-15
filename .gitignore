@@ -18,3 +18,4 @@ target/
 
 .workbuddy/*
 dist/*
+.DS_Store
