@@ -1,0 +1,102 @@
+# gRPC Toolset
+
+[English version](README.md)
+
+基于 [Topcoat](https://github.com/tokio-rs/topcoat) 的 gRPC / protobuf 消息调试与处理站点。
+全部由 Rust 服务端渲染，交互通过 Topcoat 的 signals + shards 完成，没有前端构建步骤，也没有 wasm。
+
+## 功能
+
+### 路径一 · 无 Schema 反序列化（`/wire`）
+
+没有 proto 也能读。粘贴 hex 或 base64 载荷，按 protobuf 线格式逐字段还原：
+
+- 自动识别 gRPC 分帧（`1 字节压缩标志 + 4 字节大端长度`），逐帧剥离后分别解析；
+- 对每个字段给出**全部候选解释**，而不是拍一个类型：
+  - varint → `uint64` / `int64` / zigzag `sint64` / `uint32` / `bool`；
+  - 64-bit → `fixed64` / `sfixed64` / `double`；
+  - 32-bit → `fixed32` / `sfixed32` / `float`；
+  - length-delimited → `string` / `bytes` / 嵌套消息 / packed 重复字段；
+- 启发式递归展开嵌套消息与 group，字段路径形如 `3.1`，偏移换算为**绝对偏移**；
+- 输出原始字节 hexdump，便于与抓包结果逐字节比对。
+
+### 路径二 · 有 Schema 的序列化与反序列化（`/schema`）
+
+粘贴 `.proto` 源码，**在内存中编译（不需要 protoc）**，然后双向转换：
+
+- 反序列化：`字节 → 结构化字段 → JSON`，还原字段名、枚举名、嵌套消息、`repeated` / `map` / `oneof`，并标出 schema 里不存在的未知字段号；
+- 序列化：`JSON → 字节`，输出 hex 与 base64，同时给出字段结构；
+- 点击消息列表即可填入目标消息名。
+
+## 运行
+
+```sh
+topcoat dev          # 推荐：自动打包资源 + 热重载，默认 http://127.0.0.1:3000
+```
+
+或者直接构建并运行。运行时脚本会在编译阶段嵌入二进制，无需额外复制 `assets/` 目录：
+
+```sh
+cargo run
+```
+
+默认构建不包含备案号。开源构建不包含任何站点备案信息；部署自己的站点时，通过编译时环境变量传入备案号，并启用 `icp` feature：
+
+```sh
+GRPC_TOOLSET_ICP_NUMBER='your ICP filing number' cargo run --features icp
+```
+
+发布版本：
+
+```sh
+GRPC_TOOLSET_ICP_NUMBER='your ICP filing number' cargo build --release --features icp
+```
+
+启用 `icp` feature 却未设置 `GRPC_TOOLSET_ICP_NUMBER` 时，构建会直接失败。
+
+生成的 `target/release/grpc-toolset` 可单独部署运行。
+
+切换端口：`HOST=0.0.0.0 PORT=8080 topcoat dev`
+
+### 语言
+
+站点支持中文和英文。首次访问时会根据浏览器发送的 `Accept-Language` 自动选择语言，当前支持中文（`zh`）和英文（`en`）；也可以通过顶栏手动切换，选择会写入当前 URL 的 `lang` 参数，例如 `/?lang=en`。
+
+## 目录结构
+
+```text
+src/
+├── main.rs            路由装配（assets / runtime / discover + 请求体上限）
+├── i18n.rs             中英文协商、切换与文案选择
+├── layout.rs          根布局：顶栏、导航、文档骨架
+├── style.rs           样式，作为 /app.css 路由直接输出
+├── components.rs      结果展示组件（指标条、提示条、字段表）
+├── pages/
+│   ├── home.rs        概览：线类型速查、gRPC 分帧说明
+│   ├── wire.rs        无 Schema 解析页 + 结果 shard
+│   └── schema.rs      Schema 编解码页 + 反序列化 / 序列化两个 shard
+└── pb/
+    ├── codec.rs       hex / base64 文本 ↔ 字节，hexdump
+    ├── frame.rs       gRPC 长度前缀分帧
+    ├── wire.rs        线格式解析与候选解释
+    └── schema.rs      protox 编译 + prost-reflect 动态反射编解码
+```
+
+## 实现要点
+
+- **依赖锁定在 Topcoat 主干 commit `4c007a2`。** crates.io 上的 `0.7.0` 运行时是另一套 API
+  （`view!` 里的 `signal x = 0.0;` 语句），与主干的 `signal(cx, …)` 写法不兼容。
+- **Schema 编译走内存，不落盘**：自定义 `FileResolver` 直接给出源码，`google/protobuf/*`
+  交给内置的 `GoogleFileResolver`，因此粘贴的 schema 可以随意 import 标准类型。
+- **交互采用「页面持有 signals → 作为参数传给 shard」的写法**。这样只有结果面板在服务端重渲染，
+  输入区连同正在编辑的内容不受影响。
+- 打字本身不产生请求：草稿信号只在浏览器里读写，服务端从不读取它；只有点击按钮
+  或切换下拉框改变「已提交」的值时才会触发重渲染。
+
+## 已知限制
+
+- **零参数的 shard 无法重渲染**：Topcoat 客户端固定发送 `args: []`，而服务端把无参 shard 的
+  参数反序列化为 `()`（期望 JSON `null`），会返回 400。本项目因此给每个 shard 至少留一个参数。
+- 压缩帧（标志位为 1）只提示、不解压。
+- 无 Schema 解析是启发式的：候选解释可能同时出现多个，真实类型需要结合业务上下文判断。
+- 运行时端点会把页面里的信号（源码 + 载荷 + JSON）一起回传，请求体上限已放宽到 32 MiB。
