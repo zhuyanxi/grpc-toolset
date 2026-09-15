@@ -50,6 +50,29 @@ The resulting `target/release/grpc-toolset` binary can be deployed on its own.
 
 To change the port: `HOST=0.0.0.0 PORT=8080 topcoat dev`
 
+## Benchmarks
+
+The project includes a Criterion benchmark for protobuf serialization, deserialization, wire parsing, and the wire-result rendering pipeline. Run the default release benchmarks with:
+
+```sh
+cargo bench --bench protobuf
+```
+
+The default payload sizes are `64 KiB`, `1 MiB`, and `8 MiB`. To include the `32 MiB`, `128 MiB`, and `256 MiB` stress cases, set `GRPC_TOOLSET_BENCH_LARGE`:
+
+```sh
+GRPC_TOOLSET_BENCH_LARGE=1 cargo bench --bench protobuf
+```
+
+Run one benchmark group or size with a Criterion filter, for example:
+
+```sh
+cargo bench --bench protobuf -- 'schema_decode/1 MiB'
+cargo bench --bench protobuf -- 'wire_render_pipeline/8 MiB'
+```
+
+The benchmark uses a synthetic `bytes payload = 1` schema. The large cases can use substantial memory, especially for the rendering pipeline, which also builds field rows, a complete hexdump, and base64 output. It is a performance probe for the current processing core, not a replacement for the 32 MiB web request limit.
+
 ### Language
 
 The site supports Chinese and English. On the first visit, it uses the browser's `Accept-Language` header to choose a default language. Chinese (`zh`) and English (`en`) are supported, and the language can also be switched manually from the top bar. The selection is written to the current URL's `lang` parameter, for example `/?lang=en`.
@@ -72,6 +95,8 @@ src/
     ├── frame.rs       gRPC length-prefixed framing
     ├── wire.rs        Wire-format parsing and candidate interpretations
     └── schema.rs      protox compilation + prost-reflect dynamic codec
+  benches/
+  └── protobuf.rs        Criterion benchmarks for schema and wire processing
 ```
 
 ## Implementation notes

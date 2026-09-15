@@ -50,6 +50,29 @@ cargo build --release
 
 切换端口：`HOST=0.0.0.0 PORT=8080 topcoat dev`
 
+## Benchmark
+
+项目内置 Criterion benchmark，用于测试 protobuf 序列化、反序列化、wire 格式解析，以及 wire 结果展示流水线。运行默认的 release benchmark：
+
+```sh
+cargo bench --bench protobuf
+```
+
+默认 Payload 规格为 `64 KiB`、`1 MiB` 和 `8 MiB`。如果要加入 `32 MiB`、`128 MiB` 和 `256 MiB` 压力测试，设置 `GRPC_TOOLSET_BENCH_LARGE`：
+
+```sh
+GRPC_TOOLSET_BENCH_LARGE=1 cargo bench --bench protobuf
+```
+
+也可以使用 Criterion 过滤器运行某一组或某一个规格，例如：
+
+```sh
+cargo bench --bench protobuf -- 'schema_decode/1 MiB'
+cargo bench --bench protobuf -- 'wire_render_pipeline/8 MiB'
+```
+
+benchmark 使用合成的 `bytes payload = 1` Schema。大规格测试，尤其是结果展示流水线，可能消耗大量内存，因为它还会生成字段行、完整 hexdump 和 base64 输出。它用于评估当前处理核心，不会改变网页端 32 MiB 请求体上限。
+
 ### 语言
 
 站点支持中文和英文。首次访问时会根据浏览器发送的 `Accept-Language` 自动选择语言，当前支持中文（`zh`）和英文（`en`）；也可以通过顶栏手动切换，选择会写入当前 URL 的 `lang` 参数，例如 `/?lang=en`。
@@ -72,6 +95,8 @@ src/
     ├── frame.rs       gRPC 长度前缀分帧
     ├── wire.rs        线格式解析与候选解释
     └── schema.rs      protox 编译 + prost-reflect 动态反射编解码
+  benches/
+  └── protobuf.rs        Schema 和 wire 处理的 Criterion benchmark
 ```
 
 ## 实现要点
