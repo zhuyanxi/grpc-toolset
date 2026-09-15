@@ -54,11 +54,16 @@ cargo build --release --features icp
 
 切换端口：`HOST=0.0.0.0 PORT=8080 topcoat dev`
 
+### 语言
+
+站点支持中文和英文。首次访问时会根据浏览器发送的 `Accept-Language` 自动选择语言，当前支持中文（`zh`）和英文（`en`）；也可以通过顶栏手动切换，选择会写入当前 URL 的 `lang` 参数，例如 `/?lang=en`。
+
 ## 目录结构
 
 ```text
 src/
 ├── main.rs            路由装配（assets / runtime / discover + 请求体上限）
+├── i18n.rs             中英文协商、切换与文案选择
 ├── layout.rs          根布局：顶栏、导航、文档骨架
 ├── style.rs           样式，作为 /app.css 路由直接输出
 ├── components.rs      结果展示组件（指标条、提示条、字段表）

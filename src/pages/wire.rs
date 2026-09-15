@@ -13,6 +13,7 @@ use topcoat::{
 
 use crate::{
     components::{banner, metrics, wire_table},
+    i18n::{Language, language_from_request},
     pb::{codec, frame, wire},
 };
 
@@ -42,6 +43,8 @@ enum Phase {
 
 #[page("/wire")]
 async fn wire_page(cx: &Cx) -> Result<impl View> {
+    let language = language_from_request(cx);
+    let language_code = signal(cx, || language.code().to_owned());
     // 输入框草稿：只在浏览器里读写，服务端不读，因此打字不会触发任何请求。
     let payload = signal(cx, String::new);
     // 点击「解析载荷」后提交的快照：作为参数传给 shard，变化即触发结果区重渲染。
@@ -51,17 +54,19 @@ async fn wire_page(cx: &Cx) -> Result<impl View> {
 
     Ok(view! {
         <div class="page-head">
-            <h1 class="page-title">"无 Schema 反序列化"</h1>
+            <h1 class="page-title">(language.text("无 Schema 反序列化", "Schema-free decoding"))</h1>
             <p class="page-sub">
-                "没有 proto 也能看。粘贴 hex 或 base64 载荷，工具按 protobuf 线格式还原字段树，"
-                "并对每个字段给出全部候选解释——字段的语义由你根据业务上下文判断。"
+                (language.text(
+                    "没有 proto 也能看。粘贴 hex 或 base64 载荷，工具按 protobuf 线格式还原字段树，并对每个字段给出全部候选解释——字段的语义由你根据业务上下文判断。",
+                    "No proto required. Paste a hex or base64 payload to reconstruct its protobuf wire-format field tree and inspect candidate interpretations in context."
+                ))
             </p>
         </div>
 
         <div class="grid">
             <section class="panel">
                 <div class="panel-head">
-                    <h2 class="panel-title">"载荷输入"</h2>
+                    <h2 class="panel-title">(language.text("载荷输入", "Payload input"))</h2>
                     <span class="panel-tag">"input"</span>
                     <div class="panel-actions">
                         <button
@@ -71,7 +76,7 @@ async fn wire_page(cx: &Cx) -> Result<impl View> {
                                 committed.set(SAMPLE.to_owned());
                             })
                         >
-                            "载入示例"
+                            (language.text("载入示例", "Load example"))
                         </button>
                         <button
                             class="btn btn-sm"
@@ -80,13 +85,13 @@ async fn wire_page(cx: &Cx) -> Result<impl View> {
                                 committed.set("".to_owned());
                             })
                         >
-                            "清空"
+                            (language.text("清空", "Clear"))
                         </button>
                     </div>
                 </div>
                 <div class="panel-body">
                     <div class="field">
-                        <label class="label" for="wire-input">"消息载荷"</label>
+                        <label class="label" for="wire-input">(language.text("消息载荷", "Message payload"))</label>
                         <textarea
                             id="wire-input"
                             class="textarea tall"
@@ -96,35 +101,38 @@ async fn wire_page(cx: &Cx) -> Result<impl View> {
                             @input=$(|e: Event| payload.set(e.target.value))
                         ></textarea>
                         <span class="hint">
-                            "支持 0a 05 …、0a:05:…、\\x0a\\x05 以及标准 / URL 安全的 base64"
+                            (language.text(
+                                "支持 0a 05 …、0a:05:…、\\x0a\\x05 以及标准 / URL 安全的 base64",
+                                "Accepts 0a 05 …, 0a:05:…, \\x0a\\x05, and standard / URL-safe base64"
+                            ))
                         </span>
                     </div>
 
                     <div class="row-2">
                         <div class="field">
-                            <label class="label" for="wire-enc">"输入编码"</label>
+                            <label class="label" for="wire-enc">(language.text("输入编码", "Input encoding"))</label>
                             <select
                                 id="wire-enc"
                                 class="select"
                                 :value=$(encoding.get())
                                 @change=$(|e: Event| encoding.set(e.target.value))
                             >
-                                <option value="auto">"自动识别"</option>
+                                <option value="auto">(language.text("自动识别", "Auto-detect"))</option>
                                 <option value="hex">"hex"</option>
                                 <option value="base64">"base64"</option>
                             </select>
                         </div>
                         <div class="field">
-                            <label class="label" for="wire-frame">"分帧方式"</label>
+                            <label class="label" for="wire-frame">(language.text("分帧方式", "Framing mode"))</label>
                             <select
                                 id="wire-frame"
                                 class="select"
                                 :value=$(framing.get())
                                 @change=$(|e: Event| framing.set(e.target.value))
                             >
-                                <option value="auto">"自动识别 gRPC 帧"</option>
-                                <option value="framed">"按 gRPC 帧解析"</option>
-                                <option value="raw">"当作裸消息"</option>
+                                <option value="auto">(language.text("自动识别 gRPC 帧", "Auto-detect gRPC frames"))</option>
+                                <option value="framed">(language.text("按 gRPC 帧解析", "Parse as gRPC frames"))</option>
+                                <option value="raw">(language.text("当作裸消息", "Treat as raw message"))</option>
                             </select>
                         </div>
                     </div>
@@ -133,18 +141,19 @@ async fn wire_page(cx: &Cx) -> Result<impl View> {
                         class="btn btn-primary"
                         @click=$(|_e| committed.set(payload.get()))
                     >
-                        "解析载荷"
+                        (language.text("解析载荷", "Decode payload"))
                     </button>
                 </div>
             </section>
 
             <section class="panel">
                 <div class="panel-head">
-                    <h2 class="panel-title">"解析结果"</h2>
+                    <h2 class="panel-title">(language.text("解析结果", "Decoded result"))</h2>
                     <span class="panel-tag">"output"</span>
                 </div>
                 <div class="panel-body">
                     wire_result(
+                        language: $(language_code.get()),
                         payload: $(committed.get()),
                         encoding: $(encoding.get()),
                         framing: $(framing.get()),
@@ -156,7 +165,13 @@ async fn wire_page(cx: &Cx) -> Result<impl View> {
 }
 
 #[shard]
-async fn wire_result(payload: String, encoding: String, framing: String) -> Result<impl View> {
+async fn wire_result(
+    language: String,
+    payload: String,
+    encoding: String,
+    framing: String,
+) -> Result<impl View> {
+    let language = Language::from_code(&language);
     let mut phase = Phase::Idle;
     let mut error = String::new();
     let mut frames: Vec<FrameOut> = Vec::new();
@@ -164,7 +179,7 @@ async fn wire_result(payload: String, encoding: String, framing: String) -> Resu
     let mut dump = String::new();
 
     if !payload.trim().is_empty() {
-        match analyze(&payload, &encoding, &framing) {
+        match analyze(&payload, &encoding, &framing, language) {
             Err(err) => {
                 phase = Phase::Failed;
                 error = err;
@@ -181,12 +196,15 @@ async fn wire_result(payload: String, encoding: String, framing: String) -> Resu
     Ok(view! {
         match phase {
             Phase::Idle => <div class="empty">
-                "尚未提交载荷。粘贴内容后点击「解析载荷」，或点「载入示例」直接看效果。"
+                (language.text(
+                    "尚未提交载荷。粘贴内容后点击「解析载荷」，或点「载入示例」直接看效果。",
+                    "No payload submitted. Paste content and click “Decode payload”, or load the example to see it in action."
+                ))
             </div>,
 
             Phase::Failed => banner(
                 tone: "err",
-                title: "解析失败",
+                title: language.text("解析失败", "Decoding failed"),
                 body: error,
             ),
 
@@ -197,16 +215,23 @@ async fn wire_result(payload: String, encoding: String, framing: String) -> Resu
                     for out in frames {
                         <div class="frame-block">
                             <div class="frame-head">
-                                <span>"帧 #"(out.index)</span>
-                                <span>"偏移 "(format!("{:#x}", out.offset))</span>
+                                <span>(format!("{} #{}", language.text("帧", "Frame"), out.index))</span>
+                                <span>(format!("{} {}", language.text("偏移", "Offset"), format!("{:#x}", out.offset)))</span>
                                 <span class=(badge_class(!out.problem_text.is_empty() || !out.error_text.is_empty()))>
-                                    (frame_status(&out))
+                                    (frame_status(&out, language))
                                 </span>
-                                <span>"声明长度 "(out.declared)" / 实际 "(out.actual)" 字节"</span>
+                                <span>(format!(
+                                    "{} {} / {} {} {}",
+                                    language.text("声明长度", "Declared"),
+                                    out.declared,
+                                    language.text("实际", "actual"),
+                                    out.actual,
+                                    language.text("字节", "bytes")
+                                ))</span>
                                 if out.compressed {
-                                    <span class="badge badge-warn">"已压缩"</span>
+                                    <span class="badge badge-warn">(language.text("已压缩", "compressed"))</span>
                                 }
-                                <span>"嵌套深度 "(out.depth)</span>
+                                <span>(format!("{} {}", language.text("嵌套深度", "Nesting depth"), out.depth))</span>
                             </div>
                             if !out.error_text.is_empty() {
                                 <div class="banner banner-err">(out.error_text)</div>
@@ -215,17 +240,17 @@ async fn wire_result(payload: String, encoding: String, framing: String) -> Resu
                                 <div class="banner banner-info">(out.problem_text)</div>
                             }
                             if out.rows.is_empty() {
-                                <div class="empty">"该帧没有解析出任何字段"</div>
+                                <div class="empty">(language.text("该帧没有解析出任何字段", "This frame contained no decoded fields"))</div>
                             }
                             if !out.rows.is_empty() {
-                                wire_table(rows: out.rows)
+                                wire_table(rows: out.rows, language: language)
                             }
                         </div>
                     }
                 </div>
 
                 <div class="sect">
-                    <p class="sect-label">"原始字节"</p>
+                    <p class="sect-label">(language.text("原始字节", "Raw bytes"))</p>
                     <pre class="dump">(dump)</pre>
                 </div>
             },
@@ -233,11 +258,11 @@ async fn wire_result(payload: String, encoding: String, framing: String) -> Resu
     })
 }
 
-fn frame_status(frame: &FrameOut) -> String {
+fn frame_status(frame: &FrameOut, language: Language) -> String {
     if !frame.error_text.is_empty() {
-        "解析出错".to_owned()
+        language.text("解析出错", "Decode error").to_owned()
     } else if !frame.problem_text.is_empty() {
-        "帧不完整".to_owned()
+        language.text("帧不完整", "Incomplete frame").to_owned()
     } else {
         "OK".to_owned()
     }
@@ -257,9 +282,9 @@ struct Output {
     dump: String,
 }
 
-fn analyze(input: &str, enc: &str, mode: &str) -> Result<Output, String> {
+fn analyze(input: &str, enc: &str, mode: &str, language: Language) -> Result<Output, String> {
     let encoding = codec::Encoding::parse(enc);
-    let bytes = codec::decode(input, encoding)?;
+    let bytes = codec::decode(input, encoding, language)?;
 
     let framed = match mode {
         "framed" => true,
@@ -272,8 +297,8 @@ fn analyze(input: &str, enc: &str, mode: &str) -> Result<Output, String> {
     let mut max_depth = 0usize;
 
     if framed {
-        for raw in frame::parse_frames(&bytes) {
-            let (rows, error, depth) = decode_message(&raw.payload);
+        for raw in frame::parse_frames(&bytes, language) {
+            let (rows, error, depth) = decode_message(&raw.payload, language);
             total_fields += rows.len();
             max_depth = max_depth.max(depth);
 
@@ -290,7 +315,7 @@ fn analyze(input: &str, enc: &str, mode: &str) -> Result<Output, String> {
             });
         }
     } else {
-        let (rows, error, depth) = decode_message(&bytes);
+        let (rows, error, depth) = decode_message(&bytes, language);
         total_fields = rows.len();
         max_depth = depth;
 
@@ -308,32 +333,45 @@ fn analyze(input: &str, enc: &str, mode: &str) -> Result<Output, String> {
     }
 
     let summary = vec![
-        ("总字节".to_owned(), bytes.len().to_string()),
         (
-            "分帧".to_owned(),
+            language.text("总字节", "Total bytes").to_owned(),
+            bytes.len().to_string(),
+        ),
+        (
+            language.text("分帧", "Framing").to_owned(),
             if framed {
-                format!("gRPC · {} 帧", frames_out.len())
+                format!(
+                    "gRPC · {} {}",
+                    frames_out.len(),
+                    language.text("帧", "frames")
+                )
             } else {
-                "裸消息".to_owned()
+                language.text("裸消息", "Raw message").to_owned()
             },
         ),
-        ("字段数".to_owned(), total_fields.to_string()),
-        ("最大嵌套".to_owned(), format!("{max_depth} 层")),
+        (
+            language.text("字段数", "Fields").to_owned(),
+            total_fields.to_string(),
+        ),
+        (
+            language.text("最大嵌套", "Max depth").to_owned(),
+            format!("{max_depth} {}", language.text("层", "levels")),
+        ),
         ("base64".to_owned(), codec::to_base64(&bytes)),
     ];
 
     Ok(Output {
         summary,
         frames: frames_out,
-        dump: codec::hexdump(&bytes),
+        dump: codec::hexdump(&bytes, language),
     })
 }
 
 /// 解析一段消息，返回（行、错误、嵌套深度）。
-fn decode_message(bytes: &[u8]) -> (Vec<wire::Row>, Option<String>, usize) {
-    match wire::parse_message(bytes) {
+fn decode_message(bytes: &[u8], language: Language) -> (Vec<wire::Row>, Option<String>, usize) {
+    match wire::parse_message(bytes, language) {
         Ok(fields) => {
-            let rows = wire::flatten(&fields);
+            let rows = wire::flatten(&fields, language);
             let depth = rows.iter().map(|r| r.depth).max().unwrap_or(0) + 1;
             (rows, None, depth)
         }

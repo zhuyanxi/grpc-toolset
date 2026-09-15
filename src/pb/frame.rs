@@ -4,6 +4,8 @@
 //! `1 字节压缩标志 + 4 字节大端长度`，其后是 Message-Encoding 指定的压缩载荷
 //! （本工具只处理未压缩的 `identity` 帧，压缩帧会提示但不解压）。
 
+use crate::i18n::Language;
+
 /// 一个 gRPC 消息帧。
 #[derive(Debug, Clone)]
 pub struct Frame {
@@ -38,7 +40,7 @@ pub fn looks_framed(bytes: &[u8]) -> bool {
 ///
 /// 始终返回至少一个帧：即使输入并非合法分帧，也会把整段作为一帧返回并附带说明，
 /// 方便用户在“分帧”与“裸消息”两种视角间切换。
-pub fn parse_frames(bytes: &[u8]) -> Vec<Frame> {
+pub fn parse_frames(bytes: &[u8], language: Language) -> Vec<Frame> {
     let mut frames = Vec::new();
     let mut pos = 0;
 
@@ -57,10 +59,19 @@ pub fn parse_frames(bytes: &[u8]) -> Vec<Frame> {
 
         let problem = if want > available {
             Some(format!(
-                "声明长度 {want} 字节，但实际只有 {available} 字节，载荷被截断"
+                "{} {want} {}, {} {available} {}, {}",
+                language.text("声明长度", "Declared length"),
+                language.text("字节", "bytes"),
+                language.text("但实际只有", "but only"),
+                language.text("字节", "bytes available"),
+                language.text("载荷被截断", "payload truncated")
             ))
         } else if !matches!(flag, 0 | 1) {
-            Some(format!("压缩标志位为 {flag:#04x}，不是合法的 0 或 1"))
+            Some(format!(
+                "{} {flag:#04x}; {}",
+                language.text("压缩标志位为", "Compression flag is"),
+                language.text("不是合法的 0 或 1", "expected 0 or 1")
+            ))
         } else {
             None
         };
@@ -89,7 +100,14 @@ pub fn parse_frames(bytes: &[u8]) -> Vec<Frame> {
             compressed: false,
             declared_len: bytes.len() as u32,
             payload: bytes.to_vec(),
-            problem: Some("不足 5 字节，无法按 gRPC 帧解析，已按裸消息处理".to_owned()),
+            problem: Some(
+                language
+                    .text(
+                        "不足 5 字节，无法按 gRPC 帧解析，已按裸消息处理",
+                        "Fewer than 5 bytes; unable to parse gRPC framing, so the input is treated as a raw message",
+                    )
+                    .to_owned(),
+            ),
         });
     } else if pos < bytes.len() {
         // 尾部残留不足一个帧头。
@@ -100,8 +118,14 @@ pub fn parse_frames(bytes: &[u8]) -> Vec<Frame> {
             declared_len: 0,
             payload: bytes[pos..].to_vec(),
             problem: Some(format!(
-                "尾部还有 {} 字节，不足一个完整的 5 字节帧头",
-                bytes.len() - pos
+                "{} {} {}, {}",
+                language.text("尾部还有", "The tail contains"),
+                bytes.len() - pos,
+                language.text("字节", "bytes"),
+                language.text(
+                    "不足一个完整的 5 字节帧头",
+                    "which is less than a complete 5-byte frame header"
+                )
             )),
         });
     }

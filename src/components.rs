@@ -5,7 +5,10 @@ use topcoat::{
     view::{View, component, view},
 };
 
-use crate::pb::{schema, wire};
+use crate::{
+    i18n::Language,
+    pb::{schema, wire},
+};
 
 /// 顶部的指标条。
 #[component]
@@ -35,18 +38,18 @@ pub async fn banner(tone: &str, title: &str, body: String) -> Result<impl View> 
 
 /// 无 schema 解析结果的字段表。
 #[component]
-pub async fn wire_table(rows: Vec<wire::Row>) -> Result<impl View> {
+pub async fn wire_table(rows: Vec<wire::Row>, language: Language) -> Result<impl View> {
     Ok(view! {
         <div class="table-wrap">
             <table class="ftable">
                 <thead>
                     <tr>
-                        <th>"字段"</th>
-                        <th>"线类型"</th>
-                        <th>"推断类型"</th>
-                        <th>"值 / 候选解释"</th>
-                        <th>"原始字节"</th>
-                        <th>"偏移"</th>
+                        <th>(language.text("字段", "Field"))</th>
+                        <th>(language.text("线类型", "Wire type"))</th>
+                        <th>(language.text("推断类型", "Inferred type"))</th>
+                        <th>(language.text("值 / 候选解释", "Value / candidates"))</th>
+                        <th>(language.text("原始字节", "Raw bytes"))</th>
+                        <th>(language.text("偏移", "Offset"))</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -79,18 +82,18 @@ pub async fn wire_table(rows: Vec<wire::Row>) -> Result<impl View> {
 
 /// 有 schema 解析结果的字段表。
 #[component]
-pub async fn schema_table(rows: Vec<schema::Row>) -> Result<impl View> {
+pub async fn schema_table(rows: Vec<schema::Row>, language: Language) -> Result<impl View> {
     Ok(view! {
         <div class="table-wrap">
             <table class="ftable">
                 <thead>
                     <tr>
-                        <th>"字段"</th>
+                        <th>(language.text("字段", "Field"))</th>
                         <th>"#"</th>
-                        <th>"类型"</th>
-                        <th>"基数"</th>
-                        <th>"值"</th>
-                        <th>"载荷字节"</th>
+                        <th>(language.text("类型", "Type"))</th>
+                        <th>(language.text("基数", "Cardinality"))</th>
+                        <th>(language.text("值", "Value"))</th>
+                        <th>(language.text("载荷字节", "Payload bytes"))</th>
                     </tr>
                 </thead>
                 <tbody>

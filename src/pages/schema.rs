@@ -13,6 +13,7 @@ use topcoat::{
 
 use crate::{
     components::{banner, metrics, schema_table},
+    i18n::{Language, language_from_request},
     pb::{codec, schema as pbs},
 };
 
@@ -70,6 +71,8 @@ enum Phase {
 
 #[page("/schema")]
 async fn schema_page(cx: &Cx) -> Result<impl View> {
+    let language = language_from_request(cx);
+    let language_code = signal(cx, || language.code().to_owned());
     let proto = signal(cx, || SAMPLE_PROTO.to_owned());
     let applied = signal(cx, || SAMPLE_PROTO.to_owned());
     let message = signal(cx, || SAMPLE_MESSAGE.to_owned());
@@ -84,43 +87,45 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
     // 服务端读取「已应用」的源码：点击「应用 Schema」时整页重渲染，
     // 从而刷新编译结果与消息列表。
     let applied_text = applied.get();
-    let (schema_error, messages) = match pbs::compile(&applied_text, "schema.proto") {
+    let (schema_error, messages) = match pbs::compile(&applied_text, "schema.proto", language) {
         Ok(parsed) => (String::new(), parsed.messages().to_vec()),
         Err(err) => (err, Vec::new()),
     };
 
     Ok(view! {
         <div class="page-head">
-            <h1 class="page-title">"有 Schema 的序列化与反序列化"</h1>
+            <h1 class="page-title">(language.text("有 Schema 的序列化与反序列化", "Schema serialization and deserialization"))</h1>
             <p class="page-sub">
-                "粘贴 .proto 源码，工具在内存中编译（无需 protoc），再用反射完成双向转换："
-                "字节 → 结构化字段 → JSON，以及 JSON → 字节。字段名、枚举名、嵌套消息、repeated 与 map 都按 schema 还原。"
+                (language.text(
+                    "粘贴 .proto 源码，工具在内存中编译（无需 protoc），再用反射完成双向转换：字节 → 结构化字段 → JSON，以及 JSON → 字节。字段名、枚举名、嵌套消息、repeated 与 map 都按 schema 还原。",
+                    "Paste .proto source, compile it in memory (no protoc required), and convert in both directions: bytes → structured fields → JSON and JSON → bytes. Field names, enum names, nested messages, repeated fields, and maps follow the schema."
+                ))
             </p>
         </div>
 
         <div class="stack">
             <section class="panel">
                 <div class="panel-head">
-                    <h2 class="panel-title">"Schema 定义"</h2>
+                    <h2 class="panel-title">(language.text("Schema 定义", "Schema definition"))</h2>
                     <span class="panel-tag">"proto"</span>
                     <div class="panel-actions">
                         <button class="btn btn-sm" @click=$(|_e| proto.set(SAMPLE_PROTO.to_owned()))>
-                            "重置为示例"
+                            (language.text("重置为示例", "Reset example"))
                         </button>
                         <button class="btn btn-sm" @click=$(|_e| proto.set("".to_owned()))>
-                            "清空"
+                            (language.text("清空", "Clear"))
                         </button>
                         <button
                             class="btn btn-sm btn-primary"
                             @click=$(|_e| applied.set(proto.get()))
                         >
-                            "应用 Schema"
+                            (language.text("应用 Schema", "Apply schema"))
                         </button>
                     </div>
                 </div>
                 <div class="panel-body">
                     <div class="field">
-                        <label class="label" for="schema-src">".proto 源码"</label>
+                        <label class="label" for="schema-src">(language.text(".proto 源码", ".proto source"))</label>
                         <textarea
                             id="schema-src"
                             class="textarea proto"
@@ -128,19 +133,22 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
                             :value=$(proto.get())
                             @input=$(|e: Event| proto.set(e.target.value))
                         ></textarea>
-                        <span class="hint">"改动后点击「应用 Schema」编译；标准库 google/protobuf/* 可直接 import"</span>
+                        <span class="hint">(language.text(
+                            "改动后点击「应用 Schema」编译；标准库 google/protobuf/* 可直接 import",
+                            "Click “Apply schema” after editing; google/protobuf/* standard imports are available"
+                        ))</span>
                     </div>
 
                     if !schema_error.is_empty() {
                         <div class="banner banner-err">
-                            <div class="banner-title">"schema 编译失败"</div>
+                            <div class="banner-title">(language.text("schema 编译失败", "Schema compilation failed"))</div>
                             <div>(schema_error)</div>
                         </div>
                     }
 
                     if !messages.is_empty() {
                         <div class="field">
-                            <span class="sect-label">"已定义的消息（点击填入目标消息名）"</span>
+                            <span class="sect-label">(language.text("已定义的消息（点击填入目标消息名）", "Defined messages (click to fill the target message)"))</span>
                             <div class="msgpick">
                                 for name in messages {
                                     <button @click=$(|_e| message.set(name.to_owned()))>(name)</button>
@@ -154,13 +162,13 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
             <div class="grid-even">
                 <section class="panel">
                     <div class="panel-head">
-                        <h2 class="panel-title">"反序列化：字节 → 结构"</h2>
+                        <h2 class="panel-title">(language.text("反序列化：字节 → 结构", "Deserialization: bytes → structure"))</h2>
                         <span class="panel-tag">"decode"</span>
                     </div>
                     <div class="panel-body">
                         <div class="row-2">
                             <div class="field">
-                                <label class="label" for="schema-msg">"目标消息名"</label>
+                                <label class="label" for="schema-msg">(language.text("目标消息名", "Target message"))</label>
                                 <input
                                     id="schema-msg"
                                     class="input"
@@ -170,14 +178,14 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
                                 >
                             </div>
                             <div class="field">
-                                <label class="label" for="schema-enc">"输入编码"</label>
+                                <label class="label" for="schema-enc">(language.text("输入编码", "Input encoding"))</label>
                                 <select
                                     id="schema-enc"
                                     class="select"
                                     :value=$(encoding.get())
                                     @change=$(|e: Event| encoding.set(e.target.value))
                                 >
-                                    <option value="auto">"自动识别"</option>
+                                    <option value="auto">(language.text("自动识别", "Auto-detect"))</option>
                                     <option value="hex">"hex"</option>
                                     <option value="base64">"base64"</option>
                                 </select>
@@ -185,7 +193,7 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
                         </div>
 
                         <div class="field">
-                            <label class="label" for="schema-payload">"消息载荷"</label>
+                            <label class="label" for="schema-payload">(language.text("消息载荷", "Message payload"))</label>
                             <textarea
                                 id="schema-payload"
                                 class="textarea"
@@ -199,11 +207,12 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
                             class="btn btn-primary"
                             @click=$(|_e| payload_committed.set(payload.get()))
                         >
-                            "反序列化"
+                            (language.text("反序列化", "Deserialize"))
                         </button>
 
                         <div class="sect">
                             decode_result(
+                                language: $(language_code.get()),
                                 proto: $(applied.get()),
                                 message: $(message.get()),
                                 payload: $(payload_committed.get()),
@@ -215,13 +224,16 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
 
                 <section class="panel">
                     <div class="panel-head">
-                        <h2 class="panel-title">"序列化：JSON → 字节"</h2>
+                        <h2 class="panel-title">(language.text("序列化：JSON → 字节", "Serialization: JSON → bytes"))</h2>
                         <span class="panel-tag">"encode"</span>
                     </div>
                     <div class="panel-body">
                         <div class="field">
                             <label class="label" for="schema-json">
-                                "消息 JSON（规范 JSON 映射，int64 也可写字符串）"
+                                (language.text(
+                                    "消息 JSON（规范 JSON 映射，int64 也可写字符串）",
+                                    "Message JSON (canonical mapping; int64 may also be a string)"
+                                ))
                             </label>
                             <textarea
                                 id="schema-json"
@@ -236,11 +248,12 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
                             class="btn btn-primary"
                             @click=$(|_e| json_committed.set(json.get()))
                         >
-                            "序列化"
+                            (language.text("序列化", "Serialize"))
                         </button>
 
                         <div class="sect">
                             encode_result(
+                                language: $(language_code.get()),
                                 proto: $(applied.get()),
                                 message: $(message.get()),
                                 json: $(json_committed.get()),
@@ -255,11 +268,13 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
 
 #[shard]
 async fn decode_result(
+    language: String,
     proto: String,
     message: String,
     payload: String,
     encoding: String,
 ) -> Result<impl View> {
+    let language = Language::from_code(&language);
     let mut phase = Phase::Idle;
     let mut error = String::new();
     let mut rows: Vec<pbs::Row> = Vec::new();
@@ -268,19 +283,36 @@ async fn decode_result(
 
     if !payload.trim().is_empty() {
         phase = Phase::Failed;
-        error = "schema 尚未编译通过，无法解析".to_owned();
+        error = language
+            .text(
+                "schema 尚未编译通过，无法解析",
+                "The schema did not compile; decoding is unavailable",
+            )
+            .to_owned();
 
-        if let Ok(schema) = pbs::compile(&proto, "schema.proto") {
-            match codec::decode(&payload, codec::Encoding::parse(&encoding)) {
+        if let Ok(schema) = pbs::compile(&proto, "schema.proto", language) {
+            match codec::decode(&payload, codec::Encoding::parse(&encoding), language) {
                 Err(err) => error = err,
-                Ok(bytes) => match pbs::decode(&schema, &message, &bytes) {
+                Ok(bytes) => match pbs::decode(&schema, &message, &bytes, language) {
                     Ok(decoded) => {
                         phase = Phase::Done;
                         meta = vec![
-                            ("消息".to_owned(), decoded.message.clone()),
-                            ("输入字节".to_owned(), bytes.len().to_string()),
-                            ("字段数".to_owned(), decoded.rows.len().to_string()),
-                            ("未知字段".to_owned(), unknown_text(&decoded.unknown)),
+                            (
+                                language.text("消息", "Message").to_owned(),
+                                decoded.message.clone(),
+                            ),
+                            (
+                                language.text("输入字节", "Input bytes").to_owned(),
+                                bytes.len().to_string(),
+                            ),
+                            (
+                                language.text("字段数", "Fields").to_owned(),
+                                decoded.rows.len().to_string(),
+                            ),
+                            (
+                                language.text("未知字段", "Unknown fields").to_owned(),
+                                unknown_text(&decoded.unknown, language),
+                            ),
                         ];
                         rows = decoded.rows;
                         json = decoded.json;
@@ -293,13 +325,17 @@ async fn decode_result(
 
     Ok(view! {
         match phase {
-            Phase::Idle => <div class="empty">"尚未提交载荷"</div>,
+            Phase::Idle => <div class="empty">(language.text("尚未提交载荷", "No payload submitted"))</div>,
 
-            Phase::Failed => banner(tone: "err", title: "反序列化失败", body: error),
+            Phase::Failed => banner(
+                tone: "err",
+                title: language.text("反序列化失败", "Deserialization failed"),
+                body: error,
+            ),
 
             Phase::Done => {
                 metrics(items: meta)
-                schema_table(rows: rows)
+                schema_table(rows: rows, language: language)
                 <div class="sect">
                     <p class="sect-label">"JSON"</p>
                     <pre class="json">(json)</pre>
@@ -310,7 +346,13 @@ async fn decode_result(
 }
 
 #[shard]
-async fn encode_result(proto: String, message: String, json: String) -> Result<impl View> {
+async fn encode_result(
+    language: String,
+    proto: String,
+    message: String,
+    json: String,
+) -> Result<impl View> {
+    let language = Language::from_code(&language);
     let mut phase = Phase::Idle;
     let mut error = String::new();
     let mut rows: Vec<pbs::Row> = Vec::new();
@@ -320,16 +362,30 @@ async fn encode_result(proto: String, message: String, json: String) -> Result<i
 
     if !json.trim().is_empty() {
         phase = Phase::Failed;
-        error = "schema 尚未编译通过，无法构造消息".to_owned();
+        error = language
+            .text(
+                "schema 尚未编译通过，无法构造消息",
+                "The schema did not compile; message construction is unavailable",
+            )
+            .to_owned();
 
-        if let Ok(schema) = pbs::compile(&proto, "schema.proto") {
-            match pbs::encode(&schema, &message, &json) {
+        if let Ok(schema) = pbs::compile(&proto, "schema.proto", language) {
+            match pbs::encode(&schema, &message, &json, language) {
                 Ok(encoded) => {
                     phase = Phase::Done;
                     meta = vec![
-                        ("消息".to_owned(), encoded.message.clone()),
-                        ("输出字节".to_owned(), encoded.bytes.to_string()),
-                        ("字段数".to_owned(), encoded.rows.len().to_string()),
+                        (
+                            language.text("消息", "Message").to_owned(),
+                            encoded.message.clone(),
+                        ),
+                        (
+                            language.text("输出字节", "Output bytes").to_owned(),
+                            encoded.bytes.to_string(),
+                        ),
+                        (
+                            language.text("字段数", "Fields").to_owned(),
+                            encoded.rows.len().to_string(),
+                        ),
                     ];
                     hex = encoded.hex;
                     base64 = encoded.base64;
@@ -342,9 +398,13 @@ async fn encode_result(proto: String, message: String, json: String) -> Result<i
 
     Ok(view! {
         match phase {
-            Phase::Idle => <div class="empty">"尚未提交 JSON"</div>,
+            Phase::Idle => <div class="empty">(language.text("尚未提交 JSON", "No JSON submitted"))</div>,
 
-            Phase::Failed => banner(tone: "err", title: "序列化失败", body: error),
+            Phase::Failed => banner(
+                tone: "err",
+                title: language.text("序列化失败", "Serialization failed"),
+                body: error,
+            ),
 
             Phase::Done => {
                 metrics(items: meta)
@@ -357,17 +417,17 @@ async fn encode_result(proto: String, message: String, json: String) -> Result<i
                     <pre class="dump">(base64)</pre>
                 </div>
                 <div class="sect">
-                    <p class="sect-label">"字段结构"</p>
-                    schema_table(rows: rows)
+                    <p class="sect-label">(language.text("字段结构", "Field structure"))</p>
+                    schema_table(rows: rows, language: language)
                 </div>
             },
         }
     })
 }
 
-fn unknown_text(unknown: &[u32]) -> String {
+fn unknown_text(unknown: &[u32], language: Language) -> String {
     if unknown.is_empty() {
-        "无".to_owned()
+        language.text("无", "None").to_owned()
     } else {
         unknown
             .iter()

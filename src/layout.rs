@@ -7,27 +7,31 @@ use topcoat::{
     view::{View, component, view},
 };
 
-const NAV: [(&str, &str); 3] = [
-    ("/", "概览"),
-    ("/wire", "无 Schema 解析"),
-    ("/schema", "Schema 编解码"),
+use crate::i18n::{Language, language_from_request, language_href};
+
+const NAV: [(&str, &str, &str); 3] = [
+    ("/", "概览", "Overview"),
+    ("/wire", "无 Schema 解析", "Wire Decoder"),
+    ("/schema", "Schema 编解码", "Schema Codec"),
 ];
 
-const FOOTER_NOTE: &str = "无 schema 解析基于线格式启发式推断，结果仅供参考；有 schema 路径由 protox + prost-reflect 动态编译，无需 protoc。";
+const FOOTER_NOTE_ZH: &str = "无 schema 解析基于线格式启发式推断，结果仅供参考；有 schema 路径由 protox + prost-reflect 动态编译，无需 protoc。";
+const FOOTER_NOTE_EN: &str = "Schema-free parsing uses wire-format heuristics; results are for reference. Schema mode uses protox + prost-reflect dynamic compilation without protoc.";
 
 /// 根布局：所有页面共享的文档骨架与导航。
 #[layout("/")]
 async fn root(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
     let current = uri(cx).path().to_owned();
+    let language = language_from_request(cx);
 
     Ok(view! {
         <!DOCTYPE html>
-        <html lang="zh-CN">
+        <html lang=(language.html_lang())>
             <head>
                 <meta charset="utf-8">
                 <meta name="viewport" content="width=device-width, initial-scale=1">
                 <meta name="color-scheme" content="dark">
-                <title>"gRPC Toolset · 消息调试与处理"</title>
+                <title>(language.text("gRPC Toolset · 消息调试与处理", "gRPC Toolset · Message Workbench"))</title>
                 <link rel="stylesheet" href="/app.css">
                 topcoat::dev::script()
                 topcoat::runtime::script()
@@ -37,19 +41,25 @@ async fn root(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
                     <div class="brand">
                         <span class="brand-mark">"gRPC"</span>
                         <span>"Toolset"</span>
-                        <span class="brand-sub">"wire inspector"</span>
+                        <span class="brand-sub">(language.text("线格式检查器", "wire inspector"))</span>
                     </div>
                     <nav class="nav">
-                        for (href, label) in NAV {
-                            nav_link(href: href, label: label, current: &current)
+                        for (href, chinese, english) in NAV {
+                            nav_link(
+                                path: href,
+                                label: language.text(chinese, english),
+                                current: &current,
+                                language: language,
+                            )
                         }
                     </nav>
-                    <div class="topbar-tail">"proto3 · wire format"</div>
+                    <div class="topbar-tail">(language.text("proto3 · 线格式", "proto3 · wire format"))</div>
+                    language_switcher(path: &current, language: language)
                 </header>
 
                 <main class="shell">(slot)</main>
 
-                site_footer()
+                site_footer(language: language)
             </body>
         </html>
     })
@@ -57,10 +67,10 @@ async fn root(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
 
 #[cfg(feature = "icp")]
 #[component]
-async fn site_footer() -> Result<impl View> {
+async fn site_footer(language: Language) -> Result<impl View> {
     Ok(view! {
         <footer class="foot">
-            <div class="foot-note">(FOOTER_NOTE)</div>
+            <div class="foot-note">(language.text(FOOTER_NOTE_ZH, FOOTER_NOTE_EN))</div>
             <div class="foot-icp">
                 <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">"蜀ICP备2026053023号"</a>
             </div>
@@ -70,17 +80,44 @@ async fn site_footer() -> Result<impl View> {
 
 #[cfg(not(feature = "icp"))]
 #[component]
-async fn site_footer() -> Result<impl View> {
+async fn site_footer(language: Language) -> Result<impl View> {
     Ok(view! {
         <footer class="foot">
-            <div class="foot-note">(FOOTER_NOTE)</div>
+            <div class="foot-note">(language.text(FOOTER_NOTE_ZH, FOOTER_NOTE_EN))</div>
         </footer>
     })
 }
 
 #[component]
-async fn nav_link(href: &str, label: &str, current: &str) -> Result<impl View> {
-    let active = current == href || (href != "/" && current.starts_with(href));
+async fn language_switcher(path: &str, language: Language) -> Result<impl View> {
+    let chinese = language_href(path, Language::Chinese);
+    let english = language_href(path, Language::English);
+
+    Ok(view! {
+        <div class="language-switcher" aria-label=(language.text("语言", "Language"))>
+            <a
+                href=(chinese)
+                class=(if language == Language::Chinese { "is-active" } else { "" })
+                hreflang="zh-CN"
+            >
+                "中文"
+            </a>
+            <span aria-hidden="true">"/"</span>
+            <a
+                href=(english)
+                class=(if language == Language::English { "is-active" } else { "" })
+                hreflang="en"
+            >
+                "English"
+            </a>
+        </div>
+    })
+}
+
+#[component]
+async fn nav_link(path: &str, label: &str, current: &str, language: Language) -> Result<impl View> {
+    let active = current == path || (path != "/" && current.starts_with(path));
+    let href = language_href(path, language);
 
     Ok(view! {
         <a

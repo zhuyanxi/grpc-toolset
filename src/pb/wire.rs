@@ -6,6 +6,7 @@
 //! 由使用者根据上下文判断。
 
 use super::Reading;
+use crate::i18n::Language;
 
 /// protobuf 线类型。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,7 +75,7 @@ pub struct Field {
 
 impl Field {
     /// 该字段的候选解释列表，首选解释排在最前。
-    pub fn readings(&self) -> Vec<Reading> {
+    pub fn readings(&self, language: Language) -> Vec<Reading> {
         match &self.value {
             Value::Varint(v) => {
                 let mut out = vec![Reading::new("uint64", v.to_string(), true)];
@@ -137,7 +138,11 @@ impl Field {
                         .join(" ");
                     out.push(Reading::new(
                         "message",
-                        format!("{} 个子字段（{summary}）", message.len()),
+                        format!(
+                            "{} {} ({summary})",
+                            message.len(),
+                            language.text("个子字段", "child fields")
+                        ),
                         text.is_none(),
                     ));
                 }
@@ -157,14 +162,23 @@ impl Field {
                     };
                     out.push(Reading::new(
                         "packed",
-                        format!("{} 个 varint：{value}", packed.len()),
+                        format!(
+                            "{} {}: {value}",
+                            packed.len(),
+                            language.text("个 varint", "varints")
+                        ),
                         false,
                     ));
                 }
 
                 out.push(Reading::new(
                     "bytes",
-                    format!("{} 字节 · {}", raw.len(), hex_preview(raw)),
+                    format!(
+                        "{} {} · {}",
+                        raw.len(),
+                        language.text("字节", "bytes"),
+                        hex_preview(raw)
+                    ),
                     text.is_none() && message.is_none(),
                 ));
 
@@ -172,15 +186,19 @@ impl Field {
             }
             Value::Group(fields) => vec![Reading::new(
                 "group",
-                format!("{} 个子字段", fields.len()),
+                format!(
+                    "{} {}",
+                    fields.len(),
+                    language.text("个子字段", "child fields")
+                ),
                 true,
             )],
         }
     }
 
     /// 首选解释，用于列表主列展示。
-    pub fn primary_reading(&self) -> (String, String) {
-        let readings = self.readings();
+    pub fn primary_reading(&self, language: Language) -> (String, String) {
+        let readings = self.readings(language);
         let chosen = readings
             .iter()
             .find(|r| r.primary)
@@ -198,12 +216,18 @@ impl Field {
 ///
 /// # Errors
 /// 字节流不符合 protobuf 线格式时返回错误及偏移位置。
-pub fn parse_message(bytes: &[u8]) -> Result<Vec<Field>, String> {
+pub fn parse_message(bytes: &[u8], language: Language) -> Result<Vec<Field>, String> {
     let mut cursor = Cursor { buf: bytes, pos: 0 };
-    let (fields, stop) = parse_fields(&mut cursor, bytes.len(), 0)?;
+    let (fields, stop) = parse_fields(&mut cursor, bytes.len(), 0, language)?;
 
     if let Stop::EndGroup(number) = stop {
-        return Err(format!("出现多余的 end-group 标记（字段 #{number}）"));
+        return Err(format!(
+            "{} #{number})",
+            language.text(
+                "出现多余的 end-group 标记（字段",
+                "Unexpected end-group marker (field"
+            )
+        ));
     }
 
     Ok(fields)
@@ -232,32 +256,46 @@ fn parse_fields(
     cursor: &mut Cursor<'_>,
     end: usize,
     depth: usize,
+    language: Language,
 ) -> Result<(Vec<Field>, Stop), String> {
     let mut fields = Vec::new();
 
     while cursor.pos < end {
         let start = cursor.pos;
-        let tag = read_varint(cursor).map_err(|e| with_offset(e, start))?;
+        let tag = read_varint(cursor, language).map_err(|e| with_offset(e, start, language))?;
         let number = tag >> 3;
 
         let Some(wire) = WireType::from_tag(tag) else {
             return Err(with_offset(
-                "无效的线类型（tag 低 3 位为 6 或 7）".to_owned(),
+                language
+                    .text(
+                        "无效的线类型（tag 低 3 位为 6 或 7）",
+                        "Invalid wire type (tag low 3 bits are 6 or 7)",
+                    )
+                    .to_owned(),
                 start,
+                language,
             ));
         };
 
         if number == 0 {
             return Err(with_offset(
-                "字段号为 0，不是合法的 protobuf 字段".to_owned(),
+                language
+                    .text(
+                        "字段号为 0，不是合法的 protobuf 字段",
+                        "Field number 0 is not a valid protobuf field",
+                    )
+                    .to_owned(),
                 start,
+                language,
             ));
         }
 
         match wire {
             WireType::EndGroup => return Ok((fields, Stop::EndGroup(number))),
             WireType::Varint => {
-                let value = read_varint(cursor).map_err(|e| with_offset(e, start))?;
+                let value =
+                    read_varint(cursor, language).map_err(|e| with_offset(e, start, language))?;
                 fields.push(Field {
                     number,
                     wire,
@@ -267,7 +305,13 @@ fn parse_fields(
                 });
             }
             WireType::Fixed64 => {
-                take(cursor, 8, "64-bit 字段").map_err(|e| with_offset(e, start))?;
+                take(
+                    cursor,
+                    8,
+                    language.text("64-bit 字段", "64-bit field"),
+                    language,
+                )
+                .map_err(|e| with_offset(e, start, language))?;
                 let mut buf = [0u8; 8];
                 buf.copy_from_slice(&cursor.buf[cursor.pos - 8..cursor.pos]);
                 fields.push(Field {
@@ -279,7 +323,13 @@ fn parse_fields(
                 });
             }
             WireType::Fixed32 => {
-                take(cursor, 4, "32-bit 字段").map_err(|e| with_offset(e, start))?;
+                take(
+                    cursor,
+                    4,
+                    language.text("32-bit 字段", "32-bit field"),
+                    language,
+                )
+                .map_err(|e| with_offset(e, start, language))?;
                 let mut buf = [0u8; 4];
                 buf.copy_from_slice(&cursor.buf[cursor.pos - 4..cursor.pos]);
                 fields.push(Field {
@@ -291,10 +341,26 @@ fn parse_fields(
                 });
             }
             WireType::LengthDelimited => {
-                let len = read_varint(cursor).map_err(|e| with_offset(e, start))?;
-                let len = usize::try_from(len)
-                    .map_err(|_| with_offset(format!("长度前缀 {len} 超出可用内存范围"), start))?;
-                take(cursor, len, "length-delimited 字段").map_err(|e| with_offset(e, start))?;
+                let len =
+                    read_varint(cursor, language).map_err(|e| with_offset(e, start, language))?;
+                let len = usize::try_from(len).map_err(|_| {
+                    with_offset(
+                        format!(
+                            "{} {len} {}",
+                            language.text("长度前缀", "Length prefix"),
+                            language.text("超出可用内存范围", "exceeds the available memory range")
+                        ),
+                        start,
+                        language,
+                    )
+                })?;
+                take(
+                    cursor,
+                    len,
+                    language.text("length-delimited 字段", "length-delimited field"),
+                    language,
+                )
+                .map_err(|e| with_offset(e, start, language))?;
                 let payload = cursor.buf[cursor.pos - len..cursor.pos].to_vec();
                 let text = try_text(&payload);
 
@@ -308,9 +374,9 @@ fn parse_fields(
                         packed: if text.is_some() {
                             None
                         } else {
-                            try_packed(&payload)
+                            try_packed(&payload, language)
                         },
-                        message: try_message(&payload, depth),
+                        message: try_message(&payload, depth, language),
                         text,
                         raw: payload,
                     },
@@ -319,26 +385,44 @@ fn parse_fields(
             WireType::StartGroup => {
                 if depth >= MAX_DEPTH {
                     return Err(with_offset(
-                        format!("嵌套层级超过 {MAX_DEPTH} 层，放弃解析"),
+                        format!(
+                            "{} {MAX_DEPTH} {}",
+                            language.text("嵌套层级超过", "Nesting exceeds"),
+                            language.text("层，放弃解析", "levels; parsing stopped")
+                        ),
                         start,
+                        language,
                     ));
                 }
 
-                let (children, stop) =
-                    parse_fields(cursor, end, depth + 1).map_err(|e| with_offset(e, start))?;
+                let (children, stop) = parse_fields(cursor, end, depth + 1, language)
+                    .map_err(|e| with_offset(e, start, language))?;
 
                 match stop {
                     Stop::EndGroup(closed) if closed == number => {}
                     Stop::EndGroup(closed) => {
                         return Err(with_offset(
-                            format!("group 字段 #{number} 被字段 #{closed} 的 end-group 关闭"),
+                            format!(
+                                "{} #{number} {} #{closed}",
+                                language.text("group 字段", "Group field"),
+                                language.text(
+                                    "被字段的 end-group 关闭",
+                                    "was closed by the end-group of field"
+                                )
+                            ),
                             start,
+                            language,
                         ));
                     }
                     Stop::End => {
                         return Err(with_offset(
-                            format!("group 字段 #{number} 没有对应的 end-group"),
+                            format!(
+                                "{} #{number} {}",
+                                language.text("group 字段", "Group field"),
+                                language.text("没有对应的 end-group", "has no matching end-group")
+                            ),
                             start,
+                            language,
                         ));
                     }
                 }
@@ -357,11 +441,16 @@ fn parse_fields(
     Ok((fields, Stop::End))
 }
 
-fn take(cursor: &mut Cursor<'_>, n: usize, what: &str) -> Result<(), String> {
+fn take(cursor: &mut Cursor<'_>, n: usize, what: &str, language: Language) -> Result<(), String> {
     if cursor.remaining() < n {
         return Err(format!(
-            "{what}需要 {n} 字节，但只剩 {} 字节",
-            cursor.remaining()
+            "{} {} {} {} {}, {}",
+            what,
+            language.text("需要", "needs"),
+            n,
+            language.text("字节，但只剩", "bytes, but only"),
+            cursor.remaining(),
+            language.text("字节", "remain")
         ));
     }
 
@@ -369,12 +458,17 @@ fn take(cursor: &mut Cursor<'_>, n: usize, what: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn read_varint(cursor: &mut Cursor<'_>) -> Result<u64, String> {
+fn read_varint(cursor: &mut Cursor<'_>, language: Language) -> Result<u64, String> {
     let mut result = 0u64;
 
     for i in 0..10 {
         let Some(byte) = cursor.buf.get(cursor.pos) else {
-            return Err("varint 在结束前耗尽了字节".to_owned());
+            return Err(language
+                .text(
+                    "varint 在结束前耗尽了字节",
+                    "Varint ran out of bytes before it ended",
+                )
+                .to_owned());
         };
 
         cursor.pos += 1;
@@ -385,11 +479,19 @@ fn read_varint(cursor: &mut Cursor<'_>) -> Result<u64, String> {
         }
     }
 
-    Err("varint 超过 10 字节，不是合法的 protobuf varint".to_owned())
+    Err(language
+        .text(
+            "varint 超过 10 字节，不是合法的 protobuf varint",
+            "Varint exceeds 10 bytes and is not valid protobuf",
+        )
+        .to_owned())
 }
 
-fn with_offset(message: String, offset: usize) -> String {
-    format!("偏移 {offset:#04x}（{offset}）处：{message}")
+fn with_offset(message: String, offset: usize, language: Language) -> String {
+    format!(
+        "{} {offset:#04x} ({offset}): {message}",
+        language.text("偏移", "Offset")
+    )
 }
 
 fn zigzag_decode(value: u64) -> i64 {
@@ -411,12 +513,12 @@ fn try_text(bytes: &[u8]) -> Option<String> {
 }
 
 /// 尝试把 length-delimited 的载荷解析为嵌套消息。
-fn try_message(bytes: &[u8], depth: usize) -> Option<Vec<Field>> {
+fn try_message(bytes: &[u8], depth: usize, language: Language) -> Option<Vec<Field>> {
     if depth + 1 >= MAX_DEPTH || bytes.is_empty() {
         return None;
     }
 
-    let fields = parse_message(bytes).ok()?;
+    let fields = parse_message(bytes, language).ok()?;
 
     // 一个字段都没有、或字段号明显越界，通常说明这只是普通字节串。
     let plausible =
@@ -426,7 +528,7 @@ fn try_message(bytes: &[u8], depth: usize) -> Option<Vec<Field>> {
 }
 
 /// 尝试把载荷解析为 packed 重复字段（一串连续 varint）。
-fn try_packed(bytes: &[u8]) -> Option<Vec<u64>> {
+fn try_packed(bytes: &[u8], language: Language) -> Option<Vec<u64>> {
     if bytes.is_empty() {
         return None;
     }
@@ -435,7 +537,7 @@ fn try_packed(bytes: &[u8]) -> Option<Vec<u64>> {
     let mut values = Vec::new();
 
     while cursor.pos < bytes.len() {
-        let value = read_varint(&mut cursor).ok()?;
+        let value = read_varint(&mut cursor, language).ok()?;
         values.push(value);
 
         if values.len() > 256 {
@@ -502,9 +604,9 @@ pub struct Row {
 }
 
 /// 把解析出的字段树摊平为行列表。
-pub fn flatten(fields: &[Field]) -> Vec<Row> {
+pub fn flatten(fields: &[Field], language: Language) -> Vec<Row> {
     let mut rows = Vec::new();
-    push_rows(fields, &mut rows, String::new(), 0, 0);
+    push_rows(fields, &mut rows, String::new(), 0, 0, language);
     rows
 }
 
@@ -515,6 +617,7 @@ fn push_rows(
     depth: usize,
     // `base`：子缓冲区在父缓冲区中的起始偏移，用于把偏移换算成绝对位置。
     base: usize,
+    language: Language,
 ) {
     for field in fields {
         let path = if prefix.is_empty() {
@@ -523,8 +626,8 @@ fn push_rows(
             format!("{prefix}.{}", field.number)
         };
 
-        let (kind, value) = field.primary_reading();
-        let readings = field.readings();
+        let (kind, value) = field.primary_reading(language);
+        let readings = field.readings(language);
 
         rows.push(Row {
             depth,
@@ -539,7 +642,7 @@ fn push_rows(
 
         match &field.value {
             // group 的子字段与本层共用缓冲区，偏移已经是绝对的。
-            Value::Group(children) => push_rows(children, rows, path, depth + 1, 0),
+            Value::Group(children) => push_rows(children, rows, path, depth + 1, 0, language),
             // 嵌套消息是独立解析的子缓冲区，需要叠加父载荷的起始偏移。
             Value::Bytes {
                 message: Some(children),
@@ -547,7 +650,7 @@ fn push_rows(
                 ..
             } => {
                 let payload_start = field.offset + field.raw.len() - raw.len();
-                push_rows(children, rows, path, depth + 1, payload_start);
+                push_rows(children, rows, path, depth + 1, payload_start, language);
             }
             _ => {}
         }
@@ -565,7 +668,8 @@ mod tests {
     #[test]
     fn parses_scalar_fields() {
         // #1 string "hi"、#2 varint 150、#5 fixed32 1
-        let fields = parse_message(&bytes_of("0a0268691096012d01000000")).expect("应解析成功");
+        let fields = parse_message(&bytes_of("0a0268691096012d01000000"), Language::Chinese)
+            .expect("应解析成功");
 
         assert_eq!(fields.len(), 3);
         assert_eq!(fields[0].number, 1);
@@ -580,8 +684,11 @@ mod tests {
     #[test]
     fn nested_message_becomes_candidate_with_absolute_offsets() {
         // 顶层 #3 是嵌套消息，内含 #1 string "sh"
-        let fields = parse_message(&bytes_of("1a040a0273 68".replace(' ', "").as_str()))
-            .expect("应解析成功");
+        let fields = parse_message(
+            &bytes_of("1a040a0273 68".replace(' ', "").as_str()),
+            Language::Chinese,
+        )
+        .expect("应解析成功");
 
         let Value::Bytes { message, .. } = &fields[0].value else {
             panic!("#3 应是 length-delimited");
@@ -590,7 +697,7 @@ mod tests {
         assert_eq!(nested[0].number, 1);
 
         // 嵌套字段的偏移要换算回顶层缓冲区的绝对位置：tag(1) + len(1) = 2
-        let rows = flatten(&fields);
+        let rows = flatten(&fields, Language::Chinese);
         let child = rows.iter().find(|r| r.path == "3.1").expect("应有 3.1 行");
         assert_eq!(child.offset, 2);
         assert_eq!(child.depth, 1);
@@ -598,8 +705,8 @@ mod tests {
 
     #[test]
     fn varint_offers_several_readings() {
-        let fields = parse_message(&bytes_of("1001")).expect("应解析成功");
-        let readings = fields[0].readings();
+        let fields = parse_message(&bytes_of("1001"), Language::Chinese).expect("应解析成功");
+        let readings = fields[0].readings(Language::Chinese);
 
         let labels: Vec<&str> = readings.iter().map(|r| r.label.as_str()).collect();
         assert!(labels.contains(&"uint64"));
@@ -615,7 +722,7 @@ mod tests {
     #[test]
     fn rejects_truncated_input() {
         // 声明 4 字节，实际只有 2 字节
-        let err = parse_message(&bytes_of("1a046869")).expect_err("应报错");
+        let err = parse_message(&bytes_of("1a046869"), Language::Chinese).expect_err("应报错");
         assert!(err.contains("偏移"), "错误里应带偏移信息：{err}");
     }
 }

@@ -2,6 +2,8 @@
 
 use base64::Engine as _;
 
+use crate::i18n::Language;
+
 /// 用户选择的输入编码方式。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Encoding {
@@ -25,30 +27,39 @@ impl Encoding {
 ///
 /// # Errors
 /// 输入为空、编码不匹配或长度非法时返回人可读的错误说明。
-pub fn decode(input: &str, encoding: Encoding) -> Result<Vec<u8>, String> {
+pub fn decode(input: &str, encoding: Encoding, language: Language) -> Result<Vec<u8>, String> {
     let trimmed = input.trim();
     if trimmed.is_empty() {
-        return Err("输入为空，请粘贴 hex 或 base64 载荷".to_owned());
+        return Err(language
+            .text(
+                "输入为空，请粘贴 hex 或 base64 载荷",
+                "Input is empty; paste a hex or base64 payload",
+            )
+            .to_owned());
     }
 
     match encoding {
-        Encoding::Hex => decode_hex(trimmed),
+        Encoding::Hex => decode_hex(trimmed, language),
         Encoding::Base64 => decode_base64(trimmed),
-        Encoding::Auto => decode_auto(trimmed),
+        Encoding::Auto => decode_auto(trimmed, language),
     }
 }
 
-fn decode_auto(input: &str) -> Result<Vec<u8>, String> {
+fn decode_auto(input: &str, language: Language) -> Result<Vec<u8>, String> {
     let cleaned = clean_hex(input);
     let hex_ok = is_hex(&cleaned);
 
     if hex_ok {
-        match decode_hex(input) {
+        match decode_hex(input, language) {
             Ok(bytes) => return Ok(bytes),
             Err(hex_err) => {
                 // 形似 hex 却解码失败时，fallback 到 base64 更友好。
                 return decode_base64(input).map_err(|b64_err| {
-                    format!("hex 解码失败：{hex_err}；base64 解码失败：{b64_err}")
+                    format!(
+                        "{}: {hex_err}; {}: {b64_err}",
+                        language.text("hex 解码失败", "Hex decoding failed"),
+                        language.text("base64 解码失败", "Base64 decoding failed")
+                    )
                 });
             }
         }
@@ -56,8 +67,13 @@ fn decode_auto(input: &str) -> Result<Vec<u8>, String> {
 
     match decode_base64(input) {
         Ok(bytes) => Ok(bytes),
-        Err(b64_err) => decode_hex(input)
-            .map_err(|hex_err| format!("base64 解码失败：{b64_err}；hex 解码失败：{hex_err}")),
+        Err(b64_err) => decode_hex(input, language).map_err(|hex_err| {
+            format!(
+                "{}: {b64_err}; {}: {hex_err}",
+                language.text("base64 解码失败", "Base64 decoding failed"),
+                language.text("hex 解码失败", "Hex decoding failed")
+            )
+        }),
     }
 }
 
@@ -89,15 +105,28 @@ fn is_hex(cleaned: &str) -> bool {
     !cleaned.is_empty() && cleaned.len() % 2 == 0
 }
 
-fn decode_hex(input: &str) -> Result<Vec<u8>, String> {
+fn decode_hex(input: &str, language: Language) -> Result<Vec<u8>, String> {
     let cleaned = clean_hex(input);
     if cleaned.is_empty() {
-        return Err("没有可解析的十六进制字符".to_owned());
+        return Err(language
+            .text(
+                "没有可解析的十六进制字符",
+                "No hexadecimal characters to decode",
+            )
+            .to_owned());
     }
     if cleaned.len() % 2 != 0 {
         return Err(format!(
-            "十六进制字符数为奇数（{}），请检查是否漏写一个字符",
-            cleaned.len()
+            "{} ({}){}",
+            language.text(
+                "十六进制字符数为奇数",
+                "The hexadecimal character count is odd"
+            ),
+            cleaned.len(),
+            language.text(
+                "，请检查是否漏写一个字符",
+                "; check for a missing character"
+            )
         ));
     }
 
@@ -129,12 +158,12 @@ pub fn to_base64(bytes: &[u8]) -> String {
 }
 
 /// 经典 hexdump：偏移 + 十六进制 + ASCII 预览。
-pub fn hexdump(bytes: &[u8]) -> String {
+pub fn hexdump(bytes: &[u8], language: Language) -> String {
     const WIDTH: usize = 16;
 
     let mut out = String::new();
     if bytes.is_empty() {
-        return "<空>".to_owned();
+        return language.text("<空>", "<empty>").to_owned();
     }
 
     for (index, chunk) in bytes.chunks(WIDTH).enumerate() {

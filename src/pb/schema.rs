@@ -10,6 +10,8 @@ use protox::{
     file::{File, FileResolver, GoogleFileResolver},
 };
 
+use crate::i18n::Language;
+
 /// 编译结果：反射池 + 可处理的消息全名列表。
 pub struct Schema {
     pool: DescriptorPool,
@@ -31,9 +33,11 @@ impl Schema {
 ///
 /// # Errors
 /// 语法错误、引用未定义类型或导入无法解析时返回 protox 的错误说明。
-pub fn compile(source: &str, file_name: &str) -> Result<Schema, String> {
+pub fn compile(source: &str, file_name: &str, language: Language) -> Result<Schema, String> {
     if source.trim().is_empty() {
-        return Err("请先粘贴 .proto schema".to_owned());
+        return Err(language
+            .text("请先粘贴 .proto schema", "Paste a .proto schema first")
+            .to_owned());
     }
 
     let resolver = InMemoryResolver {
@@ -97,16 +101,28 @@ pub struct Encoded {
 ///
 /// # Errors
 /// 消息名不存在、字节流损坏或与 schema 不符时返回错误说明。
-pub fn decode(schema: &Schema, message_name: &str, bytes: &[u8]) -> Result<Decoded, String> {
-    let descriptor = schema
-        .message(message_name)
-        .ok_or_else(|| format!("schema 中没有消息 `{message_name}`"))?;
+pub fn decode(
+    schema: &Schema,
+    message_name: &str,
+    bytes: &[u8],
+    language: Language,
+) -> Result<Decoded, String> {
+    let descriptor = schema.message(message_name).ok_or_else(|| {
+        format!(
+            "{} `{message_name}`",
+            language.text("schema 中没有消息", "Schema has no message")
+        )
+    })?;
 
-    let message = DynamicMessage::decode(descriptor.clone(), bytes)
-        .map_err(|e| format!("反序列化失败：{e}"))?;
+    let message = DynamicMessage::decode(descriptor.clone(), bytes).map_err(|e| {
+        format!(
+            "{}: {e}",
+            language.text("反序列化失败", "Deserialization failed")
+        )
+    })?;
 
     let mut rows = Vec::new();
-    push_fields(&descriptor, &message, &mut rows, String::new(), 0);
+    push_fields(&descriptor, &message, &mut rows, String::new(), 0, language);
 
     let unknown = message
         .unknown_fields()
@@ -130,22 +146,38 @@ pub fn decode(schema: &Schema, message_name: &str, bytes: &[u8]) -> Result<Decod
 ///
 /// # Errors
 /// 消息名不存在、JSON 不合法或字段名/类型不匹配时返回错误说明。
-pub fn encode(schema: &Schema, message_name: &str, json: &str) -> Result<Encoded, String> {
-    let descriptor = schema
-        .message(message_name)
-        .ok_or_else(|| format!("schema 中没有消息 `{message_name}`"))?;
+pub fn encode(
+    schema: &Schema,
+    message_name: &str,
+    json: &str,
+    language: Language,
+) -> Result<Encoded, String> {
+    let descriptor = schema.message(message_name).ok_or_else(|| {
+        format!(
+            "{} `{message_name}`",
+            language.text("schema 中没有消息", "Schema has no message")
+        )
+    })?;
 
     let mut deserializer = serde_json::Deserializer::from_str(json);
-    let message = DynamicMessage::deserialize(descriptor.clone(), &mut deserializer)
-        .map_err(|e| format!("JSON 解析失败：{e}"))?;
-    deserializer
-        .end()
-        .map_err(|e| format!("JSON 解析失败：{e}"))?;
+    let message =
+        DynamicMessage::deserialize(descriptor.clone(), &mut deserializer).map_err(|e| {
+            format!(
+                "{}: {e}",
+                language.text("JSON 解析失败", "JSON parsing failed")
+            )
+        })?;
+    deserializer.end().map_err(|e| {
+        format!(
+            "{}: {e}",
+            language.text("JSON 解析失败", "JSON parsing failed")
+        )
+    })?;
 
     let bytes = message.encode_to_vec();
 
     let mut rows = Vec::new();
-    push_fields(&descriptor, &message, &mut rows, String::new(), 0);
+    push_fields(&descriptor, &message, &mut rows, String::new(), 0, language);
 
     Ok(Encoded {
         hex: hex::encode(&bytes),
@@ -177,6 +209,7 @@ fn push_fields(
     rows: &mut Vec<Row>,
     prefix: String,
     depth: usize,
+    language: Language,
 ) {
     for field in descriptor.fields() {
         let path = if prefix.is_empty() {
@@ -187,9 +220,9 @@ fn push_fields(
 
         let kind = kind_name(&field);
         let cardinality = match field.cardinality() {
-            prost_reflect::Cardinality::Repeated => "repeated",
-            prost_reflect::Cardinality::Optional => "optional",
-            prost_reflect::Cardinality::Required => "required",
+            prost_reflect::Cardinality::Repeated => language.text("repeated", "repeated"),
+            prost_reflect::Cardinality::Optional => language.text("可选", "optional"),
+            prost_reflect::Cardinality::Required => language.text("必需", "required"),
         }
         .to_owned();
 
@@ -207,13 +240,17 @@ fn push_fields(
         let (text, child) = if set {
             match value.as_ref() {
                 Value::Message(nested) => (
-                    format!("{{ {} 个字段 }}", nested.fields().count()),
+                    format!(
+                        "{{ {} {} }}",
+                        nested.fields().count(),
+                        language.text("个字段", "fields")
+                    ),
                     Some(nested.clone()),
                 ),
-                other => (format_value(other, &field), None),
+                other => (format_value(other, &field, language), None),
             }
         } else {
-            ("<未设置>".to_owned(), None)
+            (language.text("<未设置>", "<unset>").to_owned(), None)
         };
 
         rows.push(Row {
@@ -232,7 +269,14 @@ fn push_fields(
         });
 
         if let Some(nested) = child {
-            push_fields(&nested.descriptor(), &nested, rows, path, depth + 1);
+            push_fields(
+                &nested.descriptor(),
+                &nested,
+                rows,
+                path,
+                depth + 1,
+                language,
+            );
         }
     }
 }
@@ -245,7 +289,11 @@ fn kind_name(field: &prost_reflect::FieldDescriptor) -> String {
     }
 }
 
-fn format_value(value: &Value, field: &prost_reflect::FieldDescriptor) -> String {
+fn format_value(
+    value: &Value,
+    field: &prost_reflect::FieldDescriptor,
+    language: Language,
+) -> String {
     match value {
         Value::Bool(v) => v.to_string(),
         Value::I32(v) => v.to_string(),
@@ -255,11 +303,19 @@ fn format_value(value: &Value, field: &prost_reflect::FieldDescriptor) -> String
         Value::F32(v) => format!("{v:?}"),
         Value::F64(v) => format!("{v:?}"),
         Value::String(v) => format!("{v:?}"),
-        Value::Bytes(v) => format!("{} 字节 · {}", v.len(), hex::encode(v)),
+        Value::Bytes(v) => format!(
+            "{} {} · {}",
+            v.len(),
+            language.text("字节", "bytes"),
+            hex::encode(v)
+        ),
         Value::EnumNumber(number) => match field.kind() {
             Kind::Enum(desc) => match desc.get_value(*number) {
-                Some(value) => format!("{}（{number}）", value.name()),
-                None => format!("未知枚举值 {number}"),
+                Some(value) => format!("{} ({number})", value.name()),
+                None => format!(
+                    "{} {number}",
+                    language.text("未知枚举值", "Unknown enum value")
+                ),
             },
             _ => number.to_string(),
         },
@@ -268,7 +324,7 @@ fn format_value(value: &Value, field: &prost_reflect::FieldDescriptor) -> String
             let shown: Vec<String> = items
                 .iter()
                 .take(8)
-                .map(|item| format_value(item, field))
+                .map(|item| format_value(item, field, language))
                 .collect();
             let more = items.len().saturating_sub(shown.len());
             if more > 0 {
@@ -280,7 +336,7 @@ fn format_value(value: &Value, field: &prost_reflect::FieldDescriptor) -> String
         Value::Map(entries) => {
             let mut pairs: Vec<(String, String)> = entries
                 .iter()
-                .map(|(k, v)| (map_key(k), format_value(v, field)))
+                .map(|(k, v)| (map_key(k), format_value(v, field, language)))
                 .collect();
             pairs.sort_by(|a, b| a.0.cmp(&b.0));
 

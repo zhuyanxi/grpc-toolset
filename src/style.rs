@@ -115,6 +115,20 @@ a:hover { text-decoration: underline; }
   white-space: nowrap;
 }
 
+.language-switcher {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 2px;
+  font-family: var(--mono);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.language-switcher a { color: var(--fg-faint); }
+.language-switcher a:hover, .language-switcher a.is-active { color: var(--fg); }
+.language-switcher span { color: var(--line); }
+
 /* ---------- 布局 ---------- */
 
 .shell {
@@ -165,6 +179,7 @@ a:hover { text-decoration: underline; }
   .shell { padding: 16px 12px; }
   .topbar { padding: 0 12px; gap: 12px; height: 52px; }
   .topbar-tail { display: none; }
+  .language-switcher { margin-left: auto; }
 }
 
 /* ---------- 面板 ---------- */
