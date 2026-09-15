@@ -5,6 +5,7 @@ mod i18n;
 mod layout;
 mod pages;
 mod pb;
+mod seo;
 mod style;
 
 use topcoat::{

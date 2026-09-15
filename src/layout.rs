@@ -8,6 +8,7 @@ use topcoat::{
 };
 
 use crate::i18n::{Language, language_from_request, language_href};
+use crate::seo::{canonical_url, json_ld, localized_url, page_meta};
 
 const NAV: [(&str, &str, &str); 3] = [
     ("/", "概览", "Overview"),
@@ -26,6 +27,11 @@ const ICP_NUMBER: &str = env!("GRPC_TOOLSET_ICP_NUMBER");
 async fn root(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
     let current = uri(cx).path().to_owned();
     let language = language_from_request(cx);
+    let meta = page_meta(&current);
+    let canonical = canonical_url(&current, language);
+    let chinese_url = localized_url(&current, Language::Chinese);
+    let english_url = localized_url(&current, Language::English);
+    let json_ld = json_ld(&current, language);
 
     Ok(view! {
         <!DOCTYPE html>
@@ -34,7 +40,22 @@ async fn root(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
                 <meta charset="utf-8">
                 <meta name="viewport" content="width=device-width, initial-scale=1">
                 <meta name="color-scheme" content="dark">
-                <title>(language.text("gRPC Toolset · 消息调试与处理", "gRPC Toolset · Message Workbench"))</title>
+                <title>(meta.title(language))</title>
+                <meta name="description" content=(meta.description(language))>
+                <meta name="robots" content="index,follow">
+                <meta property="og:type" content="website">
+                <meta property="og:site_name" content="gRPC Toolset">
+                <meta property="og:title" content=(meta.title(language))>
+                <meta property="og:description" content=(meta.description(language))>
+                <meta property="og:locale" content=(language.html_lang())>
+                <meta name="twitter:card" content="summary">
+                if let Some(canonical) = canonical {
+                    <link rel="canonical" href=(canonical)>
+                }
+                <link rel="alternate" hreflang="zh-CN" href=(chinese_url)>
+                <link rel="alternate" hreflang="en" href=(english_url.clone())>
+                <link rel="alternate" hreflang="x-default" href=(english_url)>
+                <script type="application/ld+json">(topcoat::view::Unescaped::new_unchecked(json_ld))</script>
                 <link rel="stylesheet" href="/app.css">
                 topcoat::dev::script()
                 topcoat::runtime::script()

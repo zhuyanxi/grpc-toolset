@@ -1,0 +1,215 @@
+use std::env;
+
+use serde_json::{Map, Value};
+use topcoat::router::StatusCode;
+use topcoat::{
+    Result,
+    router::{Body, response::Response, route},
+};
+
+use crate::i18n::Language;
+
+const PUBLIC_URL_ENV: &str = "GRPC_TOOLSET_PUBLIC_URL";
+
+pub struct PageMeta {
+    pub title_zh: &'static str,
+    pub title_en: &'static str,
+    pub description_zh: &'static str,
+    pub description_en: &'static str,
+}
+
+impl PageMeta {
+    pub const fn title(&self, language: Language) -> &'static str {
+        language.text(self.title_zh, self.title_en)
+    }
+
+    pub const fn description(&self, language: Language) -> &'static str {
+        language.text(self.description_zh, self.description_en)
+    }
+}
+
+pub fn page_meta(path: &str) -> PageMeta {
+    match path {
+        "/wire" => PageMeta {
+            title_zh: "无 Schema protobuf 解码器 | gRPC Toolset",
+            title_en: "Schema-free protobuf decoder | gRPC Toolset",
+            description_zh: "在线解析没有 .proto Schema 的 gRPC 和 protobuf 二进制消息，查看线类型、字段候选解释、嵌套消息和原始字节。",
+            description_en: "Inspect gRPC and protobuf binary messages without a .proto schema, including wire types, candidate interpretations, nested fields, and raw bytes.",
+        },
+        "/schema" => PageMeta {
+            title_zh: "Protobuf Schema 编解码器 | gRPC Toolset",
+            title_en: "Protobuf schema codec | gRPC Toolset",
+            description_zh: "在线粘贴 .proto Schema，在内存中完成 protobuf 与 JSON 的序列化和反序列化，无需安装 protoc。",
+            description_en: "Paste a .proto schema and convert protobuf bytes to JSON or JSON to protobuf in memory, with no protoc installation required.",
+        },
+        _ => PageMeta {
+            title_zh: "gRPC / protobuf 消息调试工具 | gRPC Toolset",
+            title_en: "gRPC / protobuf message debugger | gRPC Toolset",
+            description_zh: "面向开发者的 gRPC 和 protobuf 在线调试工具，支持无 Schema 线格式分析与基于 .proto 的动态编解码。",
+            description_en: "A developer tool for debugging gRPC and protobuf messages with schema-free wire inspection and dynamic .proto serialization.",
+        },
+    }
+}
+
+pub fn public_origin() -> Option<String> {
+    env::var(PUBLIC_URL_ENV)
+        .ok()
+        .map(|value| value.trim_end_matches('/').to_owned())
+        .filter(|value| !value.is_empty())
+}
+
+pub fn localized_url(path: &str, language: Language) -> String {
+    let relative = format!("{path}?lang={}", language.code());
+    public_origin().map_or(relative.clone(), |origin| format!("{origin}{relative}"))
+}
+
+pub fn canonical_url(path: &str, language: Language) -> Option<String> {
+    public_origin().map(|origin| format!("{origin}{path}?lang={}", language.code()))
+}
+
+pub fn json_ld(path: &str, language: Language) -> String {
+    let meta = page_meta(path);
+    let mut data = Map::from_iter([
+        (
+            "@context".to_owned(),
+            Value::String("https://schema.org".to_owned()),
+        ),
+        (
+            "@type".to_owned(),
+            Value::String("WebApplication".to_owned()),
+        ),
+        ("name".to_owned(), Value::String("gRPC Toolset".to_owned())),
+        (
+            "applicationCategory".to_owned(),
+            Value::String("DeveloperApplication".to_owned()),
+        ),
+        (
+            "operatingSystem".to_owned(),
+            Value::String("Web".to_owned()),
+        ),
+        ("isAccessibleForFree".to_owned(), Value::Bool(true)),
+        (
+            "inLanguage".to_owned(),
+            Value::String(language.html_lang().to_owned()),
+        ),
+        (
+            "description".to_owned(),
+            Value::String(meta.description(language).to_owned()),
+        ),
+    ]);
+
+    if let Some(url) = canonical_url(path, language) {
+        data.insert("url".to_owned(), Value::String(url));
+    }
+
+    serde_json::to_string(&Value::Object(data)).expect("static SEO JSON-LD should serialize")
+}
+
+fn response(content_type: &'static str, body: String) -> Response {
+    response_with_status(StatusCode::OK, content_type, body)
+}
+
+fn response_with_status(status: StatusCode, content_type: &'static str, body: String) -> Response {
+    Response::builder()
+        .status(status)
+        .header("Content-Type", content_type)
+        .header("Cache-Control", "public, max-age=3600")
+        .body(Body::from(body))
+        .expect("SEO response should be valid")
+}
+
+#[route(GET "/robots.txt")]
+async fn robots_txt() -> Result<Response> {
+    let sitemap = public_origin()
+        .map(|origin| format!("\nSitemap: {origin}/sitemap.xml"))
+        .unwrap_or_default();
+    let body = format!("User-agent: *\nAllow: /\nDisallow: /_topcoat/{sitemap}\n");
+    Ok(response("text/plain; charset=utf-8", body))
+}
+
+#[route(GET "/sitemap.xml")]
+async fn sitemap_xml() -> Result<Response> {
+    let Some(origin) = public_origin() else {
+        return Ok(response_with_status(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "text/plain; charset=utf-8",
+            format!("Set {PUBLIC_URL_ENV} before serving sitemap.xml.\n"),
+        ));
+    };
+    let pages = ["/", "/wire", "/schema"];
+    let body = sitemap_document(&pages, &origin);
+    Ok(response("application/xml; charset=utf-8", body))
+}
+
+#[route(GET "/llms.txt")]
+async fn llms_txt() -> Result<Response> {
+    let body = llms_document();
+    Ok(response("text/plain; charset=utf-8", body))
+}
+
+fn sitemap_document(pages: &[&str], origin: &str) -> String {
+    let mut body = String::from(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\" xmlns:xhtml=\"http://www.w3.org/1999/xhtml\">\n",
+    );
+
+    for path in pages {
+        let zh = xml_escape(&format!("{origin}{path}?lang={}", Language::Chinese.code()));
+        let en = xml_escape(&format!("{origin}{path}?lang={}", Language::English.code()));
+        body.push_str(&format!(
+            "  <url>\n    <loc>{zh}</loc>\n    <xhtml:link rel=\"alternate\" hreflang=\"zh-CN\" href=\"{zh}\" />\n    <xhtml:link rel=\"alternate\" hreflang=\"en\" href=\"{en}\" />\n  </url>\n"
+        ));
+    }
+
+    body.push_str("</urlset>\n");
+    body
+}
+
+fn llms_document() -> String {
+    let origin = public_origin();
+    let link = |path: &str, language: Language| match origin.as_deref() {
+        Some(origin) => format!("{origin}{path}?lang={}", language.code()),
+        None => format!("{path}?lang={}", language.code()),
+    };
+
+    format!(
+        "# gRPC Toolset\n\n> A server-rendered developer tool for inspecting gRPC and protobuf messages.\n\n## Purpose\n\nUse this site to inspect protobuf wire data without a schema, or to compile a pasted `.proto` schema in memory and convert between protobuf bytes and JSON.\n\n## Pages\n\n- [Overview]({overview}) - protobuf wire types, gRPC framing, and tool capabilities.\n- [Schema-free decoder]({wire}) - heuristic wire-format inspection for hex or base64 payloads.\n- [Schema codec]({schema}) - schema-aware protobuf and JSON serialization.\n\n## Languages\n\n- English: {overview_en}\n- Chinese: {overview_zh}\n\n## Important limitations\n\n- Schema-free results are heuristic candidate interpretations, not authoritative type inference.\n- Compressed gRPC frames are reported but not decompressed.\n- Schema compilation runs in memory and does not require `protoc`.\n\n## Technical facts\n\n- The application is server-rendered with Rust and Topcoat.\n- The runtime endpoint body limit is 32 MiB.\n",
+        overview = link("/", Language::English),
+        wire = link("/wire", Language::English),
+        schema = link("/schema", Language::English),
+        overview_en = link("/", Language::English),
+        overview_zh = link("/", Language::Chinese),
+    )
+}
+
+fn xml_escape(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('"', "&quot;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('\'', "&apos;")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sitemap_lists_bilingual_pages() {
+        let sitemap = sitemap_document(&["/", "/wire"], "https://example.com");
+
+        assert!(sitemap.contains("?lang=zh"));
+        assert!(sitemap.contains("?lang=en"));
+        assert!(sitemap.contains("hreflang=\"zh-CN\""));
+        assert!(sitemap.contains("hreflang=\"en\""));
+    }
+
+    #[test]
+    fn json_ld_describes_the_current_page() {
+        let json = json_ld("/wire", Language::English);
+
+        assert!(json.contains("WebApplication"));
+        assert!(json.contains("Inspect gRPC and protobuf binary messages"));
+        assert!(json.contains("\"inLanguage\":\"en\""));
+    }
+}
