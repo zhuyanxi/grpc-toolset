@@ -5,7 +5,10 @@
 //! sint64 或 bool；length-delimited 可能是 string、bytes、packed 数组或嵌套消息），
 //! 由使用者根据上下文判断。
 
-use super::Reading;
+use super::{
+    Reading,
+    limits::{LimitKind, LimitReport, ResourceBudget},
+};
 use crate::i18n::Language;
 
 /// protobuf 线类型。
@@ -52,7 +55,10 @@ pub enum Value {
     Fixed32(u32),
     Bytes {
         raw: Vec<u8>,
+        total_len: usize,
+        truncated: bool,
         text: Option<String>,
+        text_truncated: bool,
         /// 启发式：该字段很可能是嵌套消息。
         message: Option<Vec<Field>>,
         /// 启发式：该字段很可能是 packed 重复字段。
@@ -120,14 +126,22 @@ impl Field {
             }
             Value::Bytes {
                 raw,
+                total_len,
+                truncated,
                 text,
+                text_truncated,
                 message,
                 packed,
             } => {
                 let mut out = Vec::new();
 
                 if let Some(text) = text {
-                    out.push(Reading::new("string", text.clone(), true));
+                    let value = if *text_truncated {
+                        format!("{text} …")
+                    } else {
+                        text.clone()
+                    };
+                    out.push(Reading::new("string", value, true));
                 }
 
                 if let Some(message) = message {
@@ -175,9 +189,9 @@ impl Field {
                     "bytes",
                     format!(
                         "{} {} · {}",
-                        raw.len(),
+                        total_len,
                         language.text("字节", "bytes"),
-                        hex_preview(raw)
+                        hex_preview(raw, *truncated)
                     ),
                     text.is_none() && message.is_none(),
                 ));
@@ -216,9 +230,35 @@ impl Field {
 ///
 /// # Errors
 /// 字节流不符合 protobuf 线格式时返回错误及偏移位置。
+#[allow(dead_code)]
 pub fn parse_message(bytes: &[u8], language: Language) -> Result<Vec<Field>, String> {
+    let mut budget = ResourceBudget::unbounded_with_depth(MAX_DEPTH);
+    parse_message_with_budget(bytes, language, &mut budget).map(|result| result.fields)
+}
+
+pub struct ParseResult {
+    pub fields: Vec<Field>,
+    pub limit: Option<LimitReport>,
+}
+
+pub fn parse_message_with_budget(
+    bytes: &[u8],
+    language: Language,
+    budget: &mut ResourceBudget,
+) -> Result<ParseResult, String> {
+    budget
+        .check_payload_bytes(bytes.len())
+        .map_err(|report| report.message(language))?;
+
     let mut cursor = Cursor { buf: bytes, pos: 0 };
-    let (fields, stop) = parse_fields(&mut cursor, bytes.len(), 0, language)?;
+    let (fields, stop) = parse_fields(&mut cursor, bytes.len(), 0, language, budget)?;
+
+    if matches!(stop, Stop::Limit) {
+        return Ok(ParseResult {
+            fields,
+            limit: budget.report(),
+        });
+    }
 
     if let Stop::EndGroup(number) = stop {
         return Err(format!(
@@ -230,13 +270,17 @@ pub fn parse_message(bytes: &[u8], language: Language) -> Result<Vec<Field>, Str
         ));
     }
 
-    Ok(fields)
+    Ok(ParseResult {
+        fields,
+        limit: budget.report(),
+    })
 }
 
 #[derive(PartialEq, Eq)]
 enum Stop {
     End,
     EndGroup(u64),
+    Limit,
 }
 
 struct Cursor<'a> {
@@ -250,6 +294,7 @@ impl Cursor<'_> {
     }
 }
 
+#[allow(dead_code)]
 const MAX_DEPTH: usize = 12;
 
 fn parse_fields(
@@ -257,10 +302,19 @@ fn parse_fields(
     end: usize,
     depth: usize,
     language: Language,
+    budget: &mut ResourceBudget,
 ) -> Result<(Vec<Field>, Stop), String> {
     let mut fields = Vec::new();
 
+    if budget.check_depth(depth).is_err() {
+        return Ok((fields, Stop::Limit));
+    }
+
     while cursor.pos < end {
+        if budget.checkpoint(1).is_err() || budget.reserve_field().is_err() {
+            return Ok((fields, Stop::Limit));
+        }
+
         let start = cursor.pos;
         let tag = read_varint(cursor, language).map_err(|e| with_offset(e, start, language))?;
         let number = tag >> 3;
@@ -361,41 +415,52 @@ fn parse_fields(
                     language,
                 )
                 .map_err(|e| with_offset(e, start, language))?;
-                let payload = cursor.buf[cursor.pos - len..cursor.pos].to_vec();
-                let text = try_text(&payload);
+                let payload_start = cursor.pos - len;
+                let max_field_bytes = budget.limits().max_field_bytes;
+                let preview_len = len.min(max_field_bytes);
+                let payload = cursor.buf[payload_start..payload_start + preview_len].to_vec();
+                let truncated = len > preview_len;
+                if truncated {
+                    budget.mark_limit(LimitKind::FieldBytes, max_field_bytes, len, preview_len);
+                }
+                let (text, text_truncated) = try_text(
+                    &cursor.buf[payload_start..cursor.pos],
+                    budget.limits().max_field_chars,
+                    budget,
+                );
+                let complete_payload = &cursor.buf[payload_start..cursor.pos];
 
                 fields.push(Field {
                     number,
                     wire,
                     offset: start,
-                    raw: cursor.buf[start..cursor.pos].to_vec(),
+                    raw: cursor.buf[start..payload_start + preview_len].to_vec(),
                     value: Value::Bytes {
                         // 已经是干净文本时不再提示 packed，避免误导。
-                        packed: if text.is_some() {
+                        packed: if text.is_some() || truncated {
                             None
                         } else {
-                            try_packed(&payload, language)
+                            try_packed(complete_payload, language, budget)
                         },
-                        message: try_message(&payload, depth, language),
+                        message: if truncated {
+                            None
+                        } else {
+                            try_message(complete_payload, depth, language, budget)
+                        },
                         text,
+                        text_truncated,
                         raw: payload,
+                        total_len: len,
+                        truncated,
                     },
                 });
             }
             WireType::StartGroup => {
-                if depth >= MAX_DEPTH {
-                    return Err(with_offset(
-                        format!(
-                            "{} {MAX_DEPTH} {}",
-                            language.text("嵌套层级超过", "Nesting exceeds"),
-                            language.text("层，放弃解析", "levels; parsing stopped")
-                        ),
-                        start,
-                        language,
-                    ));
+                if budget.check_depth(depth + 1).is_err() {
+                    return Ok((fields, Stop::Limit));
                 }
 
-                let (children, stop) = parse_fields(cursor, end, depth + 1, language)
+                let (children, stop) = parse_fields(cursor, end, depth + 1, language, budget)
                     .map_err(|e| with_offset(e, start, language))?;
 
                 match stop {
@@ -425,6 +490,7 @@ fn parse_fields(
                             language,
                         ));
                     }
+                    Stop::Limit => return Ok((fields, Stop::Limit)),
                 }
 
                 fields.push(Field {
@@ -499,26 +565,62 @@ fn zigzag_decode(value: u64) -> i64 {
 }
 
 /// 判断字节是否像一段可读文本。
-fn try_text(bytes: &[u8]) -> Option<String> {
+fn try_text(bytes: &[u8], max_chars: usize, budget: &mut ResourceBudget) -> (Option<String>, bool) {
     if bytes.is_empty() {
-        return Some(String::new());
+        return (Some(String::new()), false);
     }
 
-    let text = String::from_utf8(bytes.to_vec()).ok()?;
+    let shown = bytes.len().min(max_chars);
+    if bytes.len() > max_chars {
+        budget.mark_limit(LimitKind::FieldChars, max_chars, bytes.len(), shown);
+    }
+    if budget.checkpoint(shown.div_ceil(64).max(1)).is_err() {
+        return (None, false);
+    }
+
+    let text = if bytes.len() <= max_chars {
+        match std::str::from_utf8(bytes) {
+            Ok(text) => text.to_owned(),
+            Err(_) => return (None, false),
+        }
+    } else {
+        match std::str::from_utf8(&bytes[..shown]) {
+            Ok(text) => format!("{text}"),
+            Err(_) => return (None, false),
+        }
+    };
     let printable = text
         .chars()
         .all(|c| !c.is_control() || matches!(c, '\n' | '\r' | '\t'));
 
-    printable.then_some(text)
+    if printable {
+        (Some(text), bytes.len() > shown)
+    } else {
+        (None, false)
+    }
 }
 
 /// 尝试把 length-delimited 的载荷解析为嵌套消息。
-fn try_message(bytes: &[u8], depth: usize, language: Language) -> Option<Vec<Field>> {
-    if depth + 1 >= MAX_DEPTH || bytes.is_empty() {
+fn try_message(
+    bytes: &[u8],
+    depth: usize,
+    language: Language,
+    budget: &mut ResourceBudget,
+) -> Option<Vec<Field>> {
+    if depth + 1 > budget.limits().max_depth {
+        let _ = budget.check_depth(depth + 1);
+        return None;
+    }
+    if bytes.is_empty() || budget.is_limited() {
         return None;
     }
 
-    let fields = parse_message(bytes, language).ok()?;
+    let mut cursor = Cursor { buf: bytes, pos: 0 };
+    let (fields, stop) =
+        parse_fields(&mut cursor, bytes.len(), depth + 1, language, budget).ok()?;
+    if !matches!(stop, Stop::End) {
+        return None;
+    }
 
     // 一个字段都没有、或字段号明显越界，通常说明这只是普通字节串。
     let plausible =
@@ -528,7 +630,7 @@ fn try_message(bytes: &[u8], depth: usize, language: Language) -> Option<Vec<Fie
 }
 
 /// 尝试把载荷解析为 packed 重复字段（一串连续 varint）。
-fn try_packed(bytes: &[u8], language: Language) -> Option<Vec<u64>> {
+fn try_packed(bytes: &[u8], language: Language, budget: &mut ResourceBudget) -> Option<Vec<u64>> {
     if bytes.is_empty() {
         return None;
     }
@@ -537,6 +639,9 @@ fn try_packed(bytes: &[u8], language: Language) -> Option<Vec<u64>> {
     let mut values = Vec::new();
 
     while cursor.pos < bytes.len() {
+        if budget.checkpoint(1).is_err() {
+            return None;
+        }
         let value = read_varint(&mut cursor, language).ok()?;
         values.push(value);
 
@@ -572,7 +677,7 @@ fn format_float(value: f32) -> String {
     format_double(f64::from(value))
 }
 
-fn hex_preview(bytes: &[u8]) -> String {
+fn hex_preview(bytes: &[u8], truncated: bool) -> String {
     const MAX: usize = 24;
     let shown = &bytes[..bytes.len().min(MAX)];
     let mut text = shown
@@ -581,7 +686,7 @@ fn hex_preview(bytes: &[u8]) -> String {
         .collect::<Vec<_>>()
         .join(" ");
 
-    if bytes.len() > MAX {
+    if bytes.len() > MAX || truncated {
         text.push_str(" …");
     }
 
@@ -604,10 +709,28 @@ pub struct Row {
 }
 
 /// 把解析出的字段树摊平为行列表。
+#[allow(dead_code)]
 pub fn flatten(fields: &[Field], language: Language) -> Vec<Row> {
+    let mut budget = ResourceBudget::unbounded();
+    flatten_with_budget(fields, language, &mut budget).rows
+}
+
+pub struct FlattenResult {
+    pub rows: Vec<Row>,
+    pub limit: Option<LimitReport>,
+}
+
+pub fn flatten_with_budget(
+    fields: &[Field],
+    language: Language,
+    budget: &mut ResourceBudget,
+) -> FlattenResult {
     let mut rows = Vec::new();
-    push_rows(fields, &mut rows, String::new(), 0, 0, language);
-    rows
+    push_rows(fields, &mut rows, String::new(), 0, 0, language, budget);
+    FlattenResult {
+        rows,
+        limit: budget.report(),
+    }
 }
 
 fn push_rows(
@@ -618,7 +741,8 @@ fn push_rows(
     // `base`：子缓冲区在父缓冲区中的起始偏移，用于把偏移换算成绝对位置。
     base: usize,
     language: Language,
-) {
+    budget: &mut ResourceBudget,
+) -> bool {
     for field in fields {
         let path = if prefix.is_empty() {
             field.number.to_string()
@@ -628,6 +752,26 @@ fn push_rows(
 
         let (kind, value) = field.primary_reading(language);
         let readings = field.readings(language);
+        let raw_truncated = matches!(
+            &field.value,
+            Value::Bytes {
+                truncated: true,
+                ..
+            }
+        );
+        let hex = bounded_hex(&field.raw, raw_truncated, budget);
+        let estimate = path.len()
+            + kind.len()
+            + value.len()
+            + hex.len()
+            + readings
+                .iter()
+                .map(|reading| reading.label.len() + reading.value.len())
+                .sum::<usize>();
+
+        if budget.reserve_row(estimate).is_err() {
+            return false;
+        }
 
         rows.push(Row {
             depth,
@@ -636,13 +780,17 @@ fn push_rows(
             kind,
             value,
             readings,
-            hex: hex::encode(&field.raw),
+            hex,
             offset: base + field.offset,
         });
 
         match &field.value {
             // group 的子字段与本层共用缓冲区，偏移已经是绝对的。
-            Value::Group(children) => push_rows(children, rows, path, depth + 1, 0, language),
+            Value::Group(children) => {
+                if !push_rows(children, rows, path, depth + 1, 0, language, budget) {
+                    return false;
+                }
+            }
             // 嵌套消息是独立解析的子缓冲区，需要叠加父载荷的起始偏移。
             Value::Bytes {
                 message: Some(children),
@@ -650,16 +798,44 @@ fn push_rows(
                 ..
             } => {
                 let payload_start = field.offset + field.raw.len() - raw.len();
-                push_rows(children, rows, path, depth + 1, payload_start, language);
+                if !push_rows(
+                    children,
+                    rows,
+                    path,
+                    depth + 1,
+                    payload_start,
+                    language,
+                    budget,
+                ) {
+                    return false;
+                }
             }
             _ => {}
         }
     }
+
+    true
+}
+
+fn bounded_hex(bytes: &[u8], truncated: bool, budget: &mut ResourceBudget) -> String {
+    let max_chars = budget.limits().max_field_chars;
+    let marker_len = 3;
+    let shown_chars = max_chars.saturating_sub(marker_len);
+    let shown_bytes = bytes.len().min(shown_chars / 2);
+    let mut text = hex::encode(&bytes[..shown_bytes]);
+    if shown_bytes < bytes.len() || truncated {
+        text.push_str("...");
+    }
+    if text.len() > max_chars {
+        text.truncate(max_chars);
+    }
+    text
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pb::limits::{LimitKind, ResourceLimits};
 
     fn bytes_of(hex: &str) -> Vec<u8> {
         hex::decode(hex).expect("测试用的十六进制应合法")
@@ -724,5 +900,83 @@ mod tests {
         // 声明 4 字节，实际只有 2 字节
         let err = parse_message(&bytes_of("1a046869"), Language::Chinese).expect_err("应报错");
         assert!(err.contains("偏移"), "错误里应带偏移信息：{err}");
+    }
+
+    #[test]
+    fn limits_flattened_rows_but_keeps_processed_rows() {
+        let mut bytes = Vec::new();
+        for field in 1..=8u8 {
+            bytes.push(field << 3);
+            bytes.push(1);
+        }
+
+        let mut limits = ResourceLimits::default();
+        limits.max_rows = 3;
+        limits.max_duration = None;
+        let mut budget = ResourceBudget::new(limits);
+        let parsed = parse_message_with_budget(&bytes, Language::English, &mut budget)
+            .expect("wire input should parse");
+        let flattened = flatten_with_budget(&parsed.fields, Language::English, &mut budget);
+
+        assert_eq!(flattened.rows.len(), 3);
+        assert_eq!(
+            flattened.limit.expect("row limit should be recorded").kind,
+            LimitKind::RowCount
+        );
+    }
+
+    #[test]
+    fn limits_large_length_delimited_values_without_copying_the_full_preview() {
+        let mut bytes = vec![0x0a, 32];
+        bytes.extend(std::iter::repeat_n(b'a', 32));
+
+        let mut limits = ResourceLimits::default();
+        limits.max_field_bytes = 8;
+        limits.max_field_chars = 16;
+        limits.max_duration = None;
+        let mut budget = ResourceBudget::new(limits);
+        let parsed = parse_message_with_budget(&bytes, Language::English, &mut budget)
+            .expect("wire input should parse");
+
+        let Value::Bytes {
+            raw,
+            total_len,
+            truncated,
+            text_truncated,
+            ..
+        } = &parsed.fields[0].value
+        else {
+            panic!("expected a length-delimited value");
+        };
+
+        assert_eq!(*total_len, 32);
+        assert!(*truncated);
+        assert!(*text_truncated);
+        assert!(raw.len() <= 8);
+    }
+
+    #[test]
+    fn stops_nested_message_candidates_at_the_depth_budget() {
+        fn nested(level: usize) -> Vec<u8> {
+            if level == 0 {
+                return vec![0x08, 1];
+            }
+            let child = nested(level - 1);
+            let mut value = vec![0x0a, child.len() as u8];
+            value.extend(child);
+            value
+        }
+
+        let mut limits = ResourceLimits::default();
+        limits.max_depth = 2;
+        limits.max_duration = None;
+        let mut budget = ResourceBudget::new(limits);
+        let parsed = parse_message_with_budget(&nested(6), Language::English, &mut budget)
+            .expect("deep input should return a bounded partial result");
+
+        assert_eq!(
+            parsed.limit.expect("depth limit should be recorded").kind,
+            LimitKind::Depth
+        );
     }
 }

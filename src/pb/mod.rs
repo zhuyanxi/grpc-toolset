@@ -8,6 +8,7 @@
 
 pub mod codec;
 pub mod frame;
+pub mod limits;
 pub mod schema;
 pub mod wire;
 

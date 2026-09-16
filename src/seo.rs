@@ -223,7 +223,10 @@ mod tests {
     fn privacy_page_is_localized_and_listed() {
         let meta = page_meta("/privacy");
         assert_eq!(meta.title(Language::Chinese), "数据处理说明 | gRPC Toolset");
-        assert_eq!(meta.title(Language::English), "Data processing guide | gRPC Toolset");
+        assert_eq!(
+            meta.title(Language::English),
+            "Data processing guide | gRPC Toolset"
+        );
 
         let sitemap = sitemap_document(&["/privacy"], "https://example.com");
         assert!(sitemap.contains("https://example.com/privacy?lang=zh"));

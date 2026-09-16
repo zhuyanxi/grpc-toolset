@@ -3,6 +3,8 @@
 //! 用 [`protox`] 在内存中编译用户粘贴的 schema（无需 `protoc`），
 //! 再用 [`prost_reflect`] 的 `DynamicMessage` 做序列化与反序列化。
 
+use std::io::{self, Write};
+
 use prost::Message as _;
 use prost_reflect::{DescriptorPool, DynamicMessage, Kind, ReflectMessage, Value};
 use protox::{
@@ -10,7 +12,10 @@ use protox::{
     file::{File, FileResolver, GoogleFileResolver},
 };
 
-use crate::i18n::Language;
+use crate::{
+    i18n::Language,
+    pb::limits::{LimitKind, LimitReport, ResourceBudget},
+};
 
 /// 编译结果：反射池 + 可处理的消息全名列表。
 pub struct Schema {
@@ -33,12 +38,27 @@ impl Schema {
 ///
 /// # Errors
 /// 语法错误、引用未定义类型或导入无法解析时返回 protox 的错误说明。
+#[allow(dead_code)]
 pub fn compile(source: &str, file_name: &str, language: Language) -> Result<Schema, String> {
+    let mut budget = ResourceBudget::unbounded();
+    compile_with_budget(source, file_name, language, &mut budget)
+}
+
+pub fn compile_with_budget(
+    source: &str,
+    file_name: &str,
+    language: Language,
+    budget: &mut ResourceBudget,
+) -> Result<Schema, String> {
     if source.trim().is_empty() {
         return Err(language
             .text("请先粘贴 .proto schema", "Paste a .proto schema first")
             .to_owned());
     }
+
+    budget
+        .check_schema_chars(source.chars().count())
+        .map_err(|report| report.message(language))?;
 
     let resolver = InMemoryResolver {
         name: file_name.to_owned(),
@@ -50,6 +70,9 @@ pub fn compile(source: &str, file_name: &str, language: Language) -> Result<Sche
     compiler.open_file(file_name).map_err(|e| e.to_string())?;
 
     let pool = compiler.descriptor_pool();
+    budget
+        .checkpoint(1)
+        .map_err(|report| report.message(language))?;
 
     let mut messages: Vec<String> = pool
         .all_messages()
@@ -77,6 +100,7 @@ impl FileResolver for InMemoryResolver {
 }
 
 /// 反序列化结果。
+#[derive(Debug)]
 pub struct Decoded {
     /// 规范 JSON 编码。
     pub json: String,
@@ -86,27 +110,46 @@ pub struct Decoded {
     pub message: String,
     /// 无法识别的字段号（可能是 schema 版本不匹配）。
     pub unknown: Vec<u32>,
+    pub limit: Option<LimitReport>,
 }
 
 /// 序列化结果。
+#[derive(Debug)]
 pub struct Encoded {
     pub hex: String,
     pub base64: String,
     pub bytes: usize,
     pub rows: Vec<Row>,
     pub message: String,
+    pub limit: Option<LimitReport>,
 }
 
 /// 按 schema 把字节反序列化为结构化字段。
 ///
 /// # Errors
 /// 消息名不存在、字节流损坏或与 schema 不符时返回错误说明。
+#[allow(dead_code)]
 pub fn decode(
     schema: &Schema,
     message_name: &str,
     bytes: &[u8],
     language: Language,
 ) -> Result<Decoded, String> {
+    let mut budget = ResourceBudget::unbounded();
+    decode_with_budget(schema, message_name, bytes, language, &mut budget)
+}
+
+pub fn decode_with_budget(
+    schema: &Schema,
+    message_name: &str,
+    bytes: &[u8],
+    language: Language,
+    budget: &mut ResourceBudget,
+) -> Result<Decoded, String> {
+    budget
+        .check_payload_bytes(bytes.len())
+        .map_err(|report| report.message(language))?;
+
     let descriptor = schema.message(message_name).ok_or_else(|| {
         format!(
             "{} `{message_name}`",
@@ -120,25 +163,54 @@ pub fn decode(
             language.text("反序列化失败", "Deserialization failed")
         )
     })?;
+    budget
+        .checkpoint(1)
+        .map_err(|report| report.message(language))?;
 
     let mut rows = Vec::new();
-    push_fields(&descriptor, &message, &mut rows, String::new(), 0, language);
+    push_fields(
+        &descriptor,
+        &message,
+        &mut rows,
+        String::new(),
+        0,
+        language,
+        budget,
+    );
 
     let unknown = message
         .unknown_fields()
         .map(|f| f.number())
+        .take(budget.limits().max_rows)
         .collect::<Vec<_>>();
 
-    let mut json_buf = Vec::new();
-    let mut serializer = serde_json::Serializer::pretty(&mut json_buf);
-    serde::Serialize::serialize(&message, &mut serializer).map_err(|e| e.to_string())?;
-    let json = String::from_utf8(json_buf).map_err(|e| e.to_string())?;
+    let mut writer = CappedWriter::new(budget.limits().max_json_chars);
+    let mut serializer = serde_json::Serializer::pretty(&mut writer);
+    let serialization = serde::Serialize::serialize(&message, &mut serializer);
+    let json = if writer.truncated {
+        budget.mark_limit(
+            LimitKind::JsonChars,
+            budget.limits().max_json_chars,
+            writer.bytes.len().saturating_add(1),
+            writer.bytes.len(),
+        );
+        language
+            .text(
+                "JSON 输出超过上限，未展示不完整 JSON",
+                "JSON output exceeded the limit; incomplete JSON is hidden",
+            )
+            .to_owned()
+    } else {
+        serialization.map_err(|e| e.to_string())?;
+        String::from_utf8(writer.bytes).map_err(|e| e.to_string())?
+    };
 
     Ok(Decoded {
         json,
         rows,
         message: descriptor.full_name().to_owned(),
         unknown,
+        limit: budget.report(),
     })
 }
 
@@ -146,12 +218,28 @@ pub fn decode(
 ///
 /// # Errors
 /// 消息名不存在、JSON 不合法或字段名/类型不匹配时返回错误说明。
+#[allow(dead_code)]
 pub fn encode(
     schema: &Schema,
     message_name: &str,
     json: &str,
     language: Language,
 ) -> Result<Encoded, String> {
+    let mut budget = ResourceBudget::unbounded();
+    encode_with_budget(schema, message_name, json, language, &mut budget)
+}
+
+pub fn encode_with_budget(
+    schema: &Schema,
+    message_name: &str,
+    json: &str,
+    language: Language,
+    budget: &mut ResourceBudget,
+) -> Result<Encoded, String> {
+    budget
+        .check_json_chars(json.chars().count())
+        .map_err(|report| report.message(language))?;
+
     let descriptor = schema.message(message_name).ok_or_else(|| {
         format!(
             "{} `{message_name}`",
@@ -174,18 +262,74 @@ pub fn encode(
         )
     })?;
 
+    let encoded_len = message.encoded_len();
+    if encoded_len > budget.limits().max_payload_bytes {
+        let report = budget.mark_limit(
+            LimitKind::PayloadBytes,
+            budget.limits().max_payload_bytes,
+            encoded_len,
+            0,
+        );
+        return Err(report.message(language));
+    }
     let bytes = message.encode_to_vec();
 
     let mut rows = Vec::new();
-    push_fields(&descriptor, &message, &mut rows, String::new(), 0, language);
+    push_fields(
+        &descriptor,
+        &message,
+        &mut rows,
+        String::new(),
+        0,
+        language,
+        budget,
+    );
 
     Ok(Encoded {
-        hex: hex::encode(&bytes),
-        base64: crate::pb::codec::to_base64(&bytes),
+        hex: bounded_hex_output(&bytes, budget),
+        base64: crate::pb::codec::to_base64_with_budget(&bytes, budget),
         bytes: bytes.len(),
         rows,
         message: descriptor.full_name().to_owned(),
+        limit: budget.report(),
     })
+}
+
+struct CappedWriter {
+    bytes: Vec<u8>,
+    limit: usize,
+    truncated: bool,
+}
+
+impl CappedWriter {
+    fn new(limit: usize) -> Self {
+        Self {
+            bytes: Vec::with_capacity(limit.min(16 * 1024)),
+            limit,
+            truncated: false,
+        }
+    }
+}
+
+impl Write for CappedWriter {
+    fn write(&mut self, input: &[u8]) -> io::Result<usize> {
+        let remaining = self.limit.saturating_sub(self.bytes.len());
+        if input.len() > remaining {
+            self.bytes.extend_from_slice(&input[..remaining]);
+            self.truncated = true;
+            return Err(io::Error::new(
+                io::ErrorKind::WriteZero,
+                "output limit reached",
+            ));
+        }
+
+        self.bytes.extend_from_slice(input);
+        Ok(input.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 /// 扁平化的字段行。
@@ -210,8 +354,13 @@ fn push_fields(
     prefix: String,
     depth: usize,
     language: Language,
+    budget: &mut ResourceBudget,
 ) {
     for field in descriptor.fields() {
+        if budget.checkpoint(1).is_err() {
+            return;
+        }
+
         let path = if prefix.is_empty() {
             field.name().to_owned()
         } else {
@@ -247,11 +396,26 @@ fn push_fields(
                     ),
                     Some(nested.clone()),
                 ),
-                other => (format_value(other, &field, language), None),
+                other => (format_value(other, &field, language, budget), None),
             }
         } else {
             (language.text("<未设置>", "<unset>").to_owned(), None)
         };
+
+        let payload_hex = if set {
+            payload_hex(Some(value.as_ref()), budget)
+        } else {
+            None
+        };
+        let estimate = path.len()
+            + kind.len()
+            + cardinality.len()
+            + text.len()
+            + payload_hex.as_ref().map_or(0, String::len)
+            + note.as_ref().map_or(0, String::len);
+        if budget.reserve_row(estimate).is_err() {
+            return;
+        }
 
         rows.push(Row {
             depth,
@@ -260,11 +424,7 @@ fn push_fields(
             kind,
             cardinality,
             value: text,
-            payload_hex: if set {
-                payload_hex(Some(value.as_ref()))
-            } else {
-                None
-            },
+            payload_hex,
             note: note.unwrap_or_default(),
         });
 
@@ -276,6 +436,7 @@ fn push_fields(
                 path,
                 depth + 1,
                 language,
+                budget,
             );
         }
     }
@@ -293,8 +454,9 @@ fn format_value(
     value: &Value,
     field: &prost_reflect::FieldDescriptor,
     language: Language,
+    budget: &mut ResourceBudget,
 ) -> String {
-    match value {
+    let rendered = match value {
         Value::Bool(v) => v.to_string(),
         Value::I32(v) => v.to_string(),
         Value::I64(v) => v.to_string(),
@@ -302,13 +464,21 @@ fn format_value(
         Value::U64(v) => v.to_string(),
         Value::F32(v) => format!("{v:?}"),
         Value::F64(v) => format!("{v:?}"),
-        Value::String(v) => format!("{v:?}"),
-        Value::Bytes(v) => format!(
-            "{} {} · {}",
-            v.len(),
-            language.text("字节", "bytes"),
-            hex::encode(v)
-        ),
+        Value::String(v) => bounded_debug_string(v, budget),
+        Value::Bytes(v) => {
+            const PREVIEW_BYTES: usize = 48;
+            let shown = &v[..v.len().min(PREVIEW_BYTES)];
+            let mut text = format!(
+                "{} {} · {}",
+                v.len(),
+                language.text("字节", "bytes"),
+                hex::encode(shown)
+            );
+            if shown.len() < v.len() {
+                text.push('…');
+            }
+            text
+        }
         Value::EnumNumber(number) => match field.kind() {
             Kind::Enum(desc) => match desc.get_value(*number) {
                 Some(value) => format!("{} ({number})", value.name()),
@@ -324,7 +494,7 @@ fn format_value(
             let shown: Vec<String> = items
                 .iter()
                 .take(8)
-                .map(|item| format_value(item, field, language))
+                .map(|item| format_value(item, field, language, budget))
                 .collect();
             let more = items.len().saturating_sub(shown.len());
             if more > 0 {
@@ -334,25 +504,27 @@ fn format_value(
             }
         }
         Value::Map(entries) => {
-            let mut pairs: Vec<(String, String)> = entries
+            let shown: Vec<String> = entries
                 .iter()
-                .map(|(k, v)| (map_key(k), format_value(v, field, language)))
-                .collect();
-            pairs.sort_by(|a, b| a.0.cmp(&b.0));
-
-            let shown: Vec<String> = pairs
-                .into_iter()
                 .take(6)
-                .map(|(k, v)| format!("{k}: {v}"))
+                .map(|(k, v)| {
+                    format!(
+                        "{}: {}",
+                        map_key(k),
+                        format_value(v, field, language, budget)
+                    )
+                })
                 .collect();
             let more = entries.len().saturating_sub(shown.len());
             if more > 0 {
-                format!("{{{}}}", shown.join(", "))
+                format!("{{{} … +{more}}}", shown.join(", "))
             } else {
                 format!("{{{}}}", shown.join(", "))
             }
         }
-    }
+    };
+
+    cap_field_text(rendered, budget)
 }
 
 /// map 键的展示形式。
@@ -368,11 +540,44 @@ fn map_key(key: &prost_reflect::MapKey) -> String {
 }
 
 /// 字段单独编码后的字节，用于展示该字段在线上格式里的原始形态。
-fn payload_hex(value: Option<&Value>) -> Option<String> {
+fn payload_hex(value: Option<&Value>, budget: &mut ResourceBudget) -> Option<String> {
     let encoded = match value {
-        Some(Value::Message(message)) => message.encode_to_vec(),
-        Some(Value::Bytes(bytes)) => bytes.to_vec(),
-        Some(Value::String(text)) => text.as_bytes().to_vec(),
+        Some(Value::Message(message)) => {
+            if message.encoded_len() > 48 {
+                if message.encoded_len().saturating_mul(2) > budget.limits().max_field_chars {
+                    budget.mark_limit(
+                        LimitKind::FieldChars,
+                        budget.limits().max_field_chars,
+                        message.encoded_len().saturating_mul(2),
+                        48,
+                    );
+                }
+                return Some("…".to_owned());
+            }
+            message.encode_to_vec()
+        }
+        Some(Value::Bytes(bytes)) => {
+            if bytes.len().saturating_mul(2) > budget.limits().max_field_chars {
+                budget.mark_limit(
+                    LimitKind::FieldChars,
+                    budget.limits().max_field_chars,
+                    bytes.len().saturating_mul(2),
+                    96,
+                );
+            }
+            bytes[..bytes.len().min(48)].to_vec()
+        }
+        Some(Value::String(text)) => {
+            if text.len().saturating_mul(2) > budget.limits().max_field_chars {
+                budget.mark_limit(
+                    LimitKind::FieldChars,
+                    budget.limits().max_field_chars,
+                    text.len().saturating_mul(2),
+                    96,
+                );
+            }
+            text.as_bytes()[..text.len().min(48)].to_vec()
+        }
         _ => return None,
     };
 
@@ -387,4 +592,138 @@ fn payload_hex(value: Option<&Value>) -> Option<String> {
     }
 
     Some(text)
+}
+
+fn bounded_debug_string(value: &str, budget: &mut ResourceBudget) -> String {
+    let max_chars = budget.limits().max_field_chars;
+    let value_chars = value.chars().count();
+    let mut shown = value.chars().take(max_chars).collect::<String>();
+    let truncated = shown.chars().count() < value_chars;
+    if truncated {
+        budget.mark_limit(LimitKind::FieldChars, max_chars, value_chars, shown.len());
+        shown.push('…');
+    }
+    format!("{shown:?}")
+}
+
+fn cap_field_text(mut value: String, budget: &mut ResourceBudget) -> String {
+    let max_chars = budget.limits().max_field_chars;
+    let value_chars = value.chars().count();
+    if value_chars > max_chars {
+        budget.mark_limit(LimitKind::FieldChars, max_chars, value_chars, max_chars);
+        value = value.chars().take(max_chars).collect();
+        value.push_str("...");
+    }
+    value
+}
+
+fn bounded_hex_output(bytes: &[u8], budget: &mut ResourceBudget) -> String {
+    let full_len = bytes.len().saturating_mul(2);
+    let allowed = budget.cap_output(
+        LimitKind::RenderedChars,
+        full_len,
+        0,
+        budget.limits().max_rendered_chars,
+    );
+    if allowed >= full_len {
+        return hex::encode(bytes);
+    }
+
+    let prefix_bytes = allowed.saturating_sub(1) / 2;
+    let mut output = hex::encode(&bytes[..prefix_bytes.min(bytes.len())]);
+    output.push_str("...");
+    output.truncate(allowed);
+    output
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pb::limits::{LimitKind, ResourceLimits};
+
+    const TEST_PROTO: &str = r#"syntax = "proto3";
+package limited;
+message Message {
+  string value = 1;
+  int32 count = 2;
+  bytes payload = 3;
+}
+"#;
+
+    fn test_schema() -> Schema {
+        compile(TEST_PROTO, "limited.proto", Language::English).expect("test schema should compile")
+    }
+
+    #[test]
+    fn caps_json_output_without_returning_invalid_partial_json() {
+        let schema = test_schema();
+        let mut bytes = vec![0x0a, 40];
+        bytes.extend(std::iter::repeat_n(b'a', 40));
+        let mut limits = ResourceLimits::default();
+        limits.max_json_chars = 16;
+        limits.max_duration = None;
+        let mut budget = ResourceBudget::new(limits);
+
+        let decoded = decode_with_budget(
+            &schema,
+            "limited.Message",
+            &bytes,
+            Language::English,
+            &mut budget,
+        )
+        .expect("message should decode with a bounded JSON result");
+
+        assert!(decoded.json.contains("incomplete JSON"));
+        assert_eq!(
+            decoded.limit.expect("JSON limit").kind,
+            LimitKind::JsonChars
+        );
+    }
+
+    #[test]
+    fn caps_schema_rows_but_keeps_the_successful_decode() {
+        let schema = test_schema();
+        let bytes = vec![0x0a, 1, b'x', 0x10, 1];
+        let mut limits = ResourceLimits::default();
+        limits.max_rows = 1;
+        limits.max_duration = None;
+        let mut budget = ResourceBudget::new(limits);
+
+        let decoded = decode_with_budget(
+            &schema,
+            "limited.Message",
+            &bytes,
+            Language::English,
+            &mut budget,
+        )
+        .expect("message should decode with partial rows");
+
+        assert_eq!(decoded.rows.len(), 1);
+        assert_eq!(decoded.limit.expect("row limit").kind, LimitKind::RowCount);
+    }
+
+    #[test]
+    fn rejects_encoded_payloads_over_the_payload_budget() {
+        let schema = test_schema();
+        let json = r#"{"payload":"QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFB"}"#;
+        let mut limits = ResourceLimits::default();
+        limits.max_payload_bytes = 8;
+        limits.max_duration = None;
+        let mut budget = ResourceBudget::new(limits);
+
+        let error = encode_with_budget(
+            &schema,
+            "limited.Message",
+            json,
+            Language::English,
+            &mut budget,
+        )
+        .expect_err("encoded payload should be limited");
+
+        assert!(error.contains("Result limited"));
+        assert_eq!(
+            budget.report().expect("payload limit").kind,
+            LimitKind::PayloadBytes
+        );
+    }
 }

@@ -62,6 +62,21 @@ HOST=127.0.0.1 PORT=8080 cargo run
 
 Public deployments must configure the reverse proxy, CDN/WAF, error reporting, tracing, and analytics layers to exclude request bodies, schemas, JSON, decoded values, hexdumps, base64 output, and user-provided query content. `GRPC_TOOLSET_PUBLIC_URL` should be set to the canonical HTTPS origin for public SEO routes; `GRPC_TOOLSET_ICP_NUMBER` is optional.
 
+### Processing budgets
+
+The web result paths use bounded product defaults so large or adversarial inputs do not create unbounded field tables or output strings:
+
+- decoded payload: `8 MiB`; submitted text: `16 MiB` characters;
+- schema source: `256 KiB` characters; submitted JSON: `1 MiB` characters;
+- frames: `128`; parsed fields and result rows: `4096` each; nesting depth: `12`;
+- one length-delimited field preview: `64 KiB` and `4096` display characters;
+- rendered row text: `512 KiB`; hexdump and base64 output: `256 KiB` each;
+- cooperative processing budget: `4,000,000` work units and `750 ms` at checked loop boundaries.
+
+When a budget is reached, parsing stops expanding, already processed rows remain visible, and the UI shows a bilingual limit notice with the processed scope and next step. JSON is never shown as an incomplete document. The time budget is cooperative: synchronous schema compiler and reflection-library calls are not forcibly interrupted in the middle of a call.
+
+Each numeric default can be overridden with the matching `GRPC_TOOLSET_LIMIT_*` environment variable: `INPUT_CHARS`, `PAYLOAD_BYTES`, `FIELD_BYTES`, `SCHEMA_CHARS`, `JSON_CHARS`, `FRAMES`, `FIELDS`, `ROWS`, `DEPTH`, `FIELD_CHARS`, `RENDERED_CHARS`, `HEXDUMP_CHARS`, `BASE64_CHARS`, and `WORK_UNITS`. `GRPC_TOOLSET_LIMIT_TIME_MS` overrides the cooperative time budget; set it to `0` to disable that checkpoint.
+
 ## Benchmarks
 
 The project includes a Criterion benchmark for protobuf serialization, deserialization, wire parsing, and the wire-result rendering pipeline. Run the default release benchmarks with:
@@ -105,6 +120,7 @@ src/
 └── pb/
     ├── codec.rs       Hex / base64 text <-> bytes and hexdump
     ├── frame.rs       gRPC length-prefixed framing
+  ├── limits.rs      Shared processing and rendering budgets
     ├── wire.rs        Wire-format parsing and candidate interpretations
     └── schema.rs      protox compilation + prost-reflect dynamic codec
   benches/

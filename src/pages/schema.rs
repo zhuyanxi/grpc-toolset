@@ -14,7 +14,11 @@ use topcoat::{
 use crate::{
     components::{banner, data_notice, metrics, schema_table},
     i18n::{Language, language_from_request},
-    pb::{codec, schema as pbs},
+    pb::{
+        codec,
+        limits::{LimitReport, ResourceBudget},
+        schema as pbs,
+    },
 };
 
 const SAMPLE_PROTO: &str = r#"syntax = "proto3";
@@ -87,7 +91,13 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
     // 服务端读取「已应用」的源码：点击「应用 Schema」时整页重渲染，
     // 从而刷新编译结果与消息列表。
     let applied_text = applied.get();
-    let (schema_error, messages) = match pbs::compile(&applied_text, "schema.proto", language) {
+    let mut compile_budget = ResourceBudget::configured();
+    let (schema_error, messages) = match pbs::compile_with_budget(
+        &applied_text,
+        "schema.proto",
+        language,
+        &mut compile_budget,
+    ) {
         Ok(parsed) => (String::new(), parsed.messages().to_vec()),
         Err(err) => (err, Vec::new()),
     };
@@ -281,6 +291,7 @@ async fn decode_result(
     let mut rows: Vec<pbs::Row> = Vec::new();
     let mut json = String::new();
     let mut meta: Vec<(String, String)> = Vec::new();
+    let mut limit: Option<LimitReport> = None;
 
     if !payload.trim().is_empty() {
         phase = Phase::Failed;
@@ -291,35 +302,46 @@ async fn decode_result(
             )
             .to_owned();
 
-        if let Ok(schema) = pbs::compile(&proto, "schema.proto", language) {
-            match codec::decode(&payload, codec::Encoding::parse(&encoding), language) {
+        let mut budget = ResourceBudget::configured();
+        if let Ok(schema) = pbs::compile_with_budget(&proto, "schema.proto", language, &mut budget)
+        {
+            match codec::decode_with_budget(
+                &payload,
+                codec::Encoding::parse(&encoding),
+                language,
+                &mut budget,
+            ) {
                 Err(err) => error = err,
-                Ok(bytes) => match pbs::decode(&schema, &message, &bytes, language) {
-                    Ok(decoded) => {
-                        phase = Phase::Done;
-                        meta = vec![
-                            (
-                                language.text("消息", "Message").to_owned(),
-                                decoded.message.clone(),
-                            ),
-                            (
-                                language.text("输入字节", "Input bytes").to_owned(),
-                                bytes.len().to_string(),
-                            ),
-                            (
-                                language.text("字段数", "Fields").to_owned(),
-                                decoded.rows.len().to_string(),
-                            ),
-                            (
-                                language.text("未知字段", "Unknown fields").to_owned(),
-                                unknown_text(&decoded.unknown, language),
-                            ),
-                        ];
-                        rows = decoded.rows;
-                        json = decoded.json;
+                Ok(bytes) => {
+                    match pbs::decode_with_budget(&schema, &message, &bytes, language, &mut budget)
+                    {
+                        Ok(decoded) => {
+                            phase = Phase::Done;
+                            meta = vec![
+                                (
+                                    language.text("消息", "Message").to_owned(),
+                                    decoded.message.clone(),
+                                ),
+                                (
+                                    language.text("输入字节", "Input bytes").to_owned(),
+                                    bytes.len().to_string(),
+                                ),
+                                (
+                                    language.text("字段数", "Fields").to_owned(),
+                                    decoded.rows.len().to_string(),
+                                ),
+                                (
+                                    language.text("未知字段", "Unknown fields").to_owned(),
+                                    unknown_text(&decoded.unknown, language),
+                                ),
+                            ];
+                            rows = decoded.rows;
+                            json = decoded.json;
+                            limit = decoded.limit;
+                        }
+                        Err(err) => error = err,
                     }
-                    Err(err) => error = err,
-                },
+                }
             }
         }
     }
@@ -336,6 +358,9 @@ async fn decode_result(
 
             Phase::Done => {
                 metrics(items: meta)
+                if let Some(limit) = limit {
+                    <div class="banner banner-info">(limit.message(language))</div>
+                }
                 schema_table(rows: rows, language: language)
                 <div class="sect">
                     <p class="sect-label">"JSON"</p>
@@ -360,6 +385,7 @@ async fn encode_result(
     let mut hex = String::new();
     let mut base64 = String::new();
     let mut meta: Vec<(String, String)> = Vec::new();
+    let mut limit: Option<LimitReport> = None;
 
     if !json.trim().is_empty() {
         phase = Phase::Failed;
@@ -370,8 +396,10 @@ async fn encode_result(
             )
             .to_owned();
 
-        if let Ok(schema) = pbs::compile(&proto, "schema.proto", language) {
-            match pbs::encode(&schema, &message, &json, language) {
+        let mut budget = ResourceBudget::configured();
+        if let Ok(schema) = pbs::compile_with_budget(&proto, "schema.proto", language, &mut budget)
+        {
+            match pbs::encode_with_budget(&schema, &message, &json, language, &mut budget) {
                 Ok(encoded) => {
                     phase = Phase::Done;
                     meta = vec![
@@ -391,6 +419,7 @@ async fn encode_result(
                     hex = encoded.hex;
                     base64 = encoded.base64;
                     rows = encoded.rows;
+                    limit = encoded.limit;
                 }
                 Err(err) => error = err,
             }
@@ -409,6 +438,9 @@ async fn encode_result(
 
             Phase::Done => {
                 metrics(items: meta)
+                if let Some(limit) = limit {
+                    <div class="banner banner-info">(limit.message(language))</div>
+                }
                 <div class="sect">
                     <p class="sect-label">"hex"</p>
                     <pre class="dump">(hex)</pre>

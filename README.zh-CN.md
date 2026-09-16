@@ -62,6 +62,21 @@ HOST=127.0.0.1 PORT=8080 cargo run
 
 公网部署必须配置反向代理、CDN/WAF、错误上报、trace 和分析服务，不采集请求正文、Schema、JSON、解析字段值、hexdump、base64 输出或用户提供的 query 内容。公网 SEO 路由应将 `GRPC_TOOLSET_PUBLIC_URL` 设置为规范 HTTPS 来源；`GRPC_TOOLSET_ICP_NUMBER` 是可选配置。
 
+### 处理预算
+
+网页结果路径使用有界的产品默认值，避免大载荷或恶意构造输入生成无界字段表和输出字符串：
+
+- 解码载荷：`8 MiB`；提交文本：`16 MiB` 字符；
+- Schema 源码：`256 KiB` 字符；提交 JSON：`1 MiB` 字符；
+- 帧数量：`128`；解析字段和结果行：各 `4096`；嵌套深度：`12`；
+- 单个 length-delimited 字段预览：`64 KiB` 和 `4096` 个展示字符；
+- 结果行文本：`512 KiB`；hexdump 和 base64 输出：各 `256 KiB`；
+- 协作式处理预算：`4,000,000` 个工作单元，以及在检查循环边界处累计 `750 ms`。
+
+触发预算后，解析会停止继续展开，已处理的字段行仍会保留，界面显示双语限制说明、已处理范围和下一步建议。JSON 不会以不完整文档形式展示。时间预算是协作式检查：Schema 编译器和反射库的同步调用一旦开始，不会在调用中途被强制打断。
+
+每个数值默认值都可以用对应的 `GRPC_TOOLSET_LIMIT_*` 环境变量覆盖：`INPUT_CHARS`、`PAYLOAD_BYTES`、`FIELD_BYTES`、`SCHEMA_CHARS`、`JSON_CHARS`、`FRAMES`、`FIELDS`、`ROWS`、`DEPTH`、`FIELD_CHARS`、`RENDERED_CHARS`、`HEXDUMP_CHARS`、`BASE64_CHARS` 和 `WORK_UNITS`。`GRPC_TOOLSET_LIMIT_TIME_MS` 覆盖协作式时间预算，设为 `0` 可关闭该检查点。
+
 ## Benchmark
 
 项目内置 Criterion benchmark，用于测试 protobuf 序列化、反序列化、wire 格式解析，以及 wire 结果展示流水线。运行默认的 release benchmark：
@@ -105,6 +120,7 @@ src/
 └── pb/
     ├── codec.rs       hex / base64 文本 ↔ 字节，hexdump
     ├── frame.rs       gRPC 长度前缀分帧
+  ├── limits.rs      共享的处理与渲染预算
     ├── wire.rs        线格式解析与候选解释
     └── schema.rs      protox 编译 + prost-reflect 动态反射编解码
   benches/

@@ -4,7 +4,10 @@
 //! `1 字节压缩标志 + 4 字节大端长度`，其后是 Message-Encoding 指定的压缩载荷
 //! （本工具只处理未压缩的 `identity` 帧，压缩帧会提示但不解压）。
 
-use crate::i18n::Language;
+use crate::{
+    i18n::Language,
+    pb::limits::{LimitReport, ResourceBudget},
+};
 
 /// 一个 gRPC 消息帧。
 #[derive(Debug, Clone)]
@@ -40,11 +43,40 @@ pub fn looks_framed(bytes: &[u8]) -> bool {
 ///
 /// 始终返回至少一个帧：即使输入并非合法分帧，也会把整段作为一帧返回并附带说明，
 /// 方便用户在“分帧”与“裸消息”两种视角间切换。
+#[allow(dead_code)]
 pub fn parse_frames(bytes: &[u8], language: Language) -> Vec<Frame> {
+    let mut budget = ResourceBudget::unbounded();
+    parse_frames_with_budget(bytes, language, &mut budget).frames
+}
+
+pub struct FrameParseResult {
+    pub frames: Vec<Frame>,
+    pub limit: Option<LimitReport>,
+}
+
+pub fn parse_frames_with_budget(
+    bytes: &[u8],
+    language: Language,
+    budget: &mut ResourceBudget,
+) -> FrameParseResult {
+    if budget.check_payload_bytes(bytes.len()).is_err() {
+        return FrameParseResult {
+            frames: Vec::new(),
+            limit: budget.report(),
+        };
+    }
+
     let mut frames = Vec::new();
     let mut pos = 0;
 
     while pos + 5 <= bytes.len() {
+        if budget.checkpoint(1).is_err() || budget.reserve_frame().is_err() {
+            return FrameParseResult {
+                frames,
+                limit: budget.report(),
+            };
+        }
+
         let flag = bytes[pos];
         let declared_len = u32::from_be_bytes([
             bytes[pos + 1],
@@ -87,7 +119,10 @@ pub fn parse_frames(bytes: &[u8], language: Language) -> Vec<Frame> {
         });
 
         if problem.is_some() {
-            return frames;
+            return FrameParseResult {
+                frames,
+                limit: budget.report(),
+            };
         }
 
         pos = end;
@@ -130,5 +165,31 @@ pub fn parse_frames(bytes: &[u8], language: Language) -> Vec<Frame> {
         });
     }
 
-    frames
+    FrameParseResult {
+        frames,
+        limit: budget.report(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pb::limits::{LimitKind, ResourceLimits};
+
+    #[test]
+    fn limits_the_number_of_frames() {
+        let bytes = vec![0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        let mut limits = ResourceLimits::default();
+        limits.max_frames = 1;
+        limits.max_duration = None;
+        let mut budget = ResourceBudget::new(limits);
+
+        let parsed = parse_frames_with_budget(&bytes, Language::English, &mut budget);
+
+        assert_eq!(parsed.frames.len(), 1);
+        assert_eq!(
+            parsed.limit.expect("frame limit").kind,
+            LimitKind::FrameCount
+        );
+    }
 }

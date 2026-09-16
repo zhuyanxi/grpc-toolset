@@ -14,7 +14,11 @@ use topcoat::{
 use crate::{
     components::{banner, data_notice, metrics, wire_table},
     i18n::{Language, language_from_request},
-    pb::{codec, frame, wire},
+    pb::{
+        codec, frame,
+        limits::{LimitReport, ResourceBudget},
+        wire,
+    },
 };
 
 /// 示例载荷：一个 gRPC 帧，内含 string、varint、嵌套消息与 double。
@@ -178,6 +182,7 @@ async fn wire_result(
     let mut frames: Vec<FrameOut> = Vec::new();
     let mut summary: Vec<(String, String)> = Vec::new();
     let mut dump = String::new();
+    let mut limit: Option<LimitReport> = None;
 
     if !payload.trim().is_empty() {
         match analyze(&payload, &encoding, &framing, language) {
@@ -190,6 +195,7 @@ async fn wire_result(
                 summary = out.summary;
                 frames = out.frames;
                 dump = out.dump;
+                limit = out.limit;
             }
         }
     }
@@ -211,6 +217,10 @@ async fn wire_result(
 
             Phase::Done => {
                 metrics(items: summary)
+
+                if let Some(limit) = limit {
+                    <div class="banner banner-info">(limit.message(language))</div>
+                }
 
                 <div class="sect">
                     for out in frames {
@@ -281,11 +291,13 @@ struct Output {
     summary: Vec<(String, String)>,
     frames: Vec<FrameOut>,
     dump: String,
+    limit: Option<LimitReport>,
 }
 
 fn analyze(input: &str, enc: &str, mode: &str, language: Language) -> Result<Output, String> {
+    let mut budget = ResourceBudget::configured();
     let encoding = codec::Encoding::parse(enc);
-    let bytes = codec::decode(input, encoding, language)?;
+    let bytes = codec::decode_with_budget(input, encoding, language, &mut budget)?;
 
     let framed = match mode {
         "framed" => true,
@@ -296,10 +308,15 @@ fn analyze(input: &str, enc: &str, mode: &str, language: Language) -> Result<Out
     let mut frames_out = Vec::new();
     let mut total_fields = 0usize;
     let mut max_depth = 0usize;
+    let limit;
 
     if framed {
-        for raw in frame::parse_frames(&bytes, language) {
-            let (rows, error, depth) = decode_message(&raw.payload, language);
+        let parsed = frame::parse_frames_with_budget(&bytes, language, &mut budget);
+        let mut branch_limit = parsed.limit;
+        for raw in parsed.frames {
+            let (rows, error, depth, message_limit) =
+                decode_message(&raw.payload, language, &mut budget);
+            branch_limit = branch_limit.or(message_limit);
             total_fields += rows.len();
             max_depth = max_depth.max(depth);
 
@@ -315,8 +332,9 @@ fn analyze(input: &str, enc: &str, mode: &str, language: Language) -> Result<Out
                 depth,
             });
         }
+        limit = branch_limit.or(budget.report());
     } else {
-        let (rows, error, depth) = decode_message(&bytes, language);
+        let (rows, error, depth, message_limit) = decode_message(&bytes, language, &mut budget);
         total_fields = rows.len();
         max_depth = depth;
 
@@ -331,6 +349,7 @@ fn analyze(input: &str, enc: &str, mode: &str, language: Language) -> Result<Out
             error_text: error.unwrap_or_default(),
             depth,
         });
+        limit = message_limit.or(budget.report());
     }
 
     let summary = vec![
@@ -358,24 +377,34 @@ fn analyze(input: &str, enc: &str, mode: &str, language: Language) -> Result<Out
             language.text("最大嵌套", "Max depth").to_owned(),
             format!("{max_depth} {}", language.text("层", "levels")),
         ),
-        ("base64".to_owned(), codec::to_base64(&bytes)),
+        (
+            "base64".to_owned(),
+            codec::to_base64_with_budget(&bytes, &mut budget),
+        ),
     ];
 
     Ok(Output {
         summary,
         frames: frames_out,
-        dump: codec::hexdump(&bytes, language),
+        dump: codec::hexdump_with_budget(&bytes, language, &mut budget),
+        limit,
     })
 }
 
 /// 解析一段消息，返回（行、错误、嵌套深度）。
-fn decode_message(bytes: &[u8], language: Language) -> (Vec<wire::Row>, Option<String>, usize) {
-    match wire::parse_message(bytes, language) {
-        Ok(fields) => {
-            let rows = wire::flatten(&fields, language);
+fn decode_message(
+    bytes: &[u8],
+    language: Language,
+    budget: &mut ResourceBudget,
+) -> (Vec<wire::Row>, Option<String>, usize, Option<LimitReport>) {
+    match wire::parse_message_with_budget(bytes, language, budget) {
+        Ok(parsed) => {
+            let parse_limit = parsed.limit;
+            let flattened = wire::flatten_with_budget(&parsed.fields, language, budget);
+            let rows = flattened.rows;
             let depth = rows.iter().map(|r| r.depth).max().unwrap_or(0) + 1;
-            (rows, None, depth)
+            (rows, None, depth, parse_limit.or(flattened.limit))
         }
-        Err(err) => (Vec::new(), Some(err), 0),
+        Err(err) => (Vec::new(), Some(err), 0, budget.report()),
     }
 }
