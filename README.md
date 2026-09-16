@@ -50,6 +50,18 @@ The resulting `target/release/grpc-toolset` binary can be deployed on its own.
 
 To change the port: `HOST=0.0.0.0 PORT=8080 topcoat dev`
 
+### Data processing and self-hosting
+
+Submitted payloads, `.proto` source, and JSON are sent to the server for processing when an action is submitted. The application has no accounts, history, or server-side file storage, but deployment infrastructure can still capture request bodies unless it is configured not to. Do not submit secrets, PII, customer data, or unsanitized production traffic. See the in-app [data processing guide](/privacy?lang=en) and the [logging checklist](docs/DATA_HANDLING.md).
+
+For sensitive data, run the standalone binary in an environment you control:
+
+```sh
+HOST=127.0.0.1 PORT=8080 cargo run
+```
+
+Public deployments must configure the reverse proxy, CDN/WAF, error reporting, tracing, and analytics layers to exclude request bodies, schemas, JSON, decoded values, hexdumps, base64 output, and user-provided query content. `GRPC_TOOLSET_PUBLIC_URL` should be set to the canonical HTTPS origin for public SEO routes; `GRPC_TOOLSET_ICP_NUMBER` is optional.
+
 ## Benchmarks
 
 The project includes a Criterion benchmark for protobuf serialization, deserialization, wire parsing, and the wire-result rendering pipeline. Run the default release benchmarks with:

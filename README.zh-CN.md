@@ -50,6 +50,18 @@ cargo build --release
 
 切换端口：`HOST=0.0.0.0 PORT=8080 topcoat dev`
 
+### 数据处理与自托管
+
+点击提交操作后，载荷、`.proto` 源码和 JSON 会发送到服务端处理。应用没有账号、历史记录或服务端文件存储，但如果部署环境没有关闭请求正文采集，反向代理等基础设施仍可能记录正文。请勿提交密钥、PII、客户数据或未脱敏生产流量。请阅读站内[数据处理说明](/privacy?lang=zh)和[日志检查清单](docs/DATA_HANDLING.md)。
+
+对于敏感数据，请在你控制的环境中运行 standalone 二进制：
+
+```sh
+HOST=127.0.0.1 PORT=8080 cargo run
+```
+
+公网部署必须配置反向代理、CDN/WAF、错误上报、trace 和分析服务，不采集请求正文、Schema、JSON、解析字段值、hexdump、base64 输出或用户提供的 query 内容。公网 SEO 路由应将 `GRPC_TOOLSET_PUBLIC_URL` 设置为规范 HTTPS 来源；`GRPC_TOOLSET_ICP_NUMBER` 是可选配置。
+
 ## Benchmark
 
 项目内置 Criterion benchmark，用于测试 protobuf 序列化、反序列化、wire 格式解析，以及 wire 结果展示流水线。运行默认的 release benchmark：

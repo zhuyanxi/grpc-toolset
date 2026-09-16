@@ -6,7 +6,7 @@ use topcoat::{
 };
 
 use crate::{
-    i18n::Language,
+    i18n::{Language, language_href},
     pb::{schema, wire},
 };
 
@@ -33,6 +33,24 @@ pub async fn banner(tone: &str, title: &str, body: String) -> Result<impl View> 
             <div class="banner-title">(title)</div>
             <div>(body)</div>
         </div>
+    })
+}
+
+#[component]
+pub async fn data_notice(language: Language) -> Result<impl View> {
+    let privacy_href = language_href("/privacy", language);
+
+    Ok(view! {
+        <aside class="data-notice" role="note">
+            <div class="data-notice-title">(language.text("提交前请阅读数据处理说明", "Read before submitting data"))</div>
+            <p>
+                (language.text(
+                    "提交的载荷、Schema 和 JSON 会发送到服务端处理；应用不提供账号、历史记录或文件存储。请先脱敏，不要粘贴密钥、PII 或未脱敏生产流量。",
+                    "Submitted payloads, schemas, and JSON are sent to the server for processing; the app has no accounts, history, or file storage. Redact data first and never submit secrets, PII, or unsanitized production traffic."
+                ))
+            </p>
+            <a href=(privacy_href)>(language.text("查看完整数据处理说明", "Read the full data processing guide"))</a>
+        </aside>
     })
 }
 

@@ -42,6 +42,12 @@ pub fn page_meta(path: &str) -> PageMeta {
             description_zh: "在线粘贴 .proto Schema，在内存中完成 protobuf 与 JSON 的序列化和反序列化，无需安装 protoc。",
             description_en: "Paste a .proto schema and convert protobuf bytes to JSON or JSON to protobuf in memory, with no protoc installation required.",
         },
+        "/privacy" => PageMeta {
+            title_zh: "数据处理说明 | gRPC Toolset",
+            title_en: "Data processing guide | gRPC Toolset",
+            description_zh: "了解 gRPC Toolset 如何处理载荷、.proto 源码和 JSON，以及公开部署的日志边界与自托管方式。",
+            description_en: "Learn how gRPC Toolset handles payloads, .proto source, and JSON, plus logging boundaries and self-hosting guidance.",
+        },
         _ => PageMeta {
             title_zh: "gRPC / protobuf 消息调试工具 | gRPC Toolset",
             title_en: "gRPC / protobuf message debugger | gRPC Toolset",
@@ -136,7 +142,7 @@ async fn sitemap_xml() -> Result<Response> {
             format!("Set {PUBLIC_URL_ENV} before serving sitemap.xml.\n"),
         ));
     };
-    let pages = ["/", "/wire", "/schema"];
+    let pages = ["/", "/wire", "/schema", "/privacy"];
     let body = sitemap_document(&pages, &origin);
     Ok(response("application/xml; charset=utf-8", body))
 }
@@ -211,5 +217,16 @@ mod tests {
         assert!(json.contains("WebApplication"));
         assert!(json.contains("Inspect gRPC and protobuf binary messages"));
         assert!(json.contains("\"inLanguage\":\"en\""));
+    }
+
+    #[test]
+    fn privacy_page_is_localized_and_listed() {
+        let meta = page_meta("/privacy");
+        assert_eq!(meta.title(Language::Chinese), "数据处理说明 | gRPC Toolset");
+        assert_eq!(meta.title(Language::English), "Data processing guide | gRPC Toolset");
+
+        let sitemap = sitemap_document(&["/privacy"], "https://example.com");
+        assert!(sitemap.contains("https://example.com/privacy?lang=zh"));
+        assert!(sitemap.contains("https://example.com/privacy?lang=en"));
     }
 }

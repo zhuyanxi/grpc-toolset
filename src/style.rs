@@ -303,6 +303,20 @@ a:hover { text-decoration: underline; }
 
 .hint { color: var(--fg-faint); font-size: 11.5px; font-family: var(--mono); }
 
+.data-notice {
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border: 1px solid #345267;
+  border-radius: 8px;
+  background: #0d1a23;
+  color: var(--fg-dim);
+  font-size: 12px;
+}
+
+.data-notice p { margin: 4px 0 6px; }
+.data-notice-title { color: var(--fg); font-weight: 620; }
+.data-notice a { font-size: 11.5px; }
+
 /* ---------- 结果展示 ---------- */
 
 .banner {
@@ -469,6 +483,16 @@ pre.json { color: #b7f0c0; max-height: 340px; overflow: auto; }
 
 .sect + .sect { margin-top: 16px; }
 
+.privacy-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding-left: 20px;
+  color: var(--fg-dim);
+}
+
+.privacy-list li { padding-left: 3px; }
+
 .frame-head {
   display: flex;
   align-items: center;
@@ -517,6 +541,8 @@ footer.foot {
 }
 
 .foot-note { text-align: left; }
+
+.foot-links { margin-top: 8px; }
 
 .foot-icp {
   margin-top: 8px;

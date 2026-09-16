@@ -12,7 +12,7 @@ use topcoat::{
 };
 
 use crate::{
-    components::{banner, metrics, schema_table},
+    components::{banner, data_notice, metrics, schema_table},
     i18n::{Language, language_from_request},
     pb::{codec, schema as pbs},
 };
@@ -124,6 +124,7 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
                     </div>
                 </div>
                 <div class="panel-body">
+                    data_notice(language: language)
                     <div class="field">
                         <label class="label" for="schema-src">(language.text(".proto 源码", ".proto source"))</label>
                         <textarea

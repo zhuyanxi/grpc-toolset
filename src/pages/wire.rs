@@ -12,7 +12,7 @@ use topcoat::{
 };
 
 use crate::{
-    components::{banner, metrics, wire_table},
+    components::{banner, data_notice, metrics, wire_table},
     i18n::{Language, language_from_request},
     pb::{codec, frame, wire},
 };
@@ -90,6 +90,7 @@ async fn wire_page(cx: &Cx) -> Result<impl View> {
                     </div>
                 </div>
                 <div class="panel-body">
+                    data_notice(language: language)
                     <div class="field">
                         <label class="label" for="wire-input">(language.text("消息载荷", "Message payload"))</label>
                         <textarea

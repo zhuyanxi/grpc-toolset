@@ -93,9 +93,14 @@ async fn root(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
 
 #[component]
 async fn site_footer(language: Language, icp_number: Option<String>) -> Result<impl View> {
+    let privacy_href = language_href("/privacy", language);
+
     Ok(view! {
         <footer class="foot">
             <div class="foot-note">(language.text(FOOTER_NOTE_ZH, FOOTER_NOTE_EN))</div>
+            <div class="foot-links">
+                <a href=(privacy_href)>(language.text("数据处理说明", "Data processing"))</a>
+            </div>
             if let Some(icp_number) = icp_number {
                 <div class="foot-icp">
                     <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">(icp_number)</a>
