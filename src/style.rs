@@ -548,6 +548,87 @@ a:hover { text-decoration: underline; }
 
 .table-wrap { overflow-x: auto; border: 1px solid var(--line-soft); border-radius: 8px; }
 
+.mobile-fields { display: none; }
+
+.mobile-field {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg-sunken);
+}
+
+.mobile-field + .mobile-field { margin-top: 8px; }
+
+.mobile-field summary {
+  display: grid;
+  gap: 5px;
+  padding: 11px 12px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.mobile-field summary::-webkit-details-marker { display: none; }
+.mobile-field summary::after {
+  content: "+";
+  float: right;
+  color: var(--accent);
+  font: 16px var(--mono);
+  line-height: 1;
+}
+
+.mobile-field[open] summary::after { content: "-"; }
+.mobile-field summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+.mobile-field-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mobile-field-path {
+  color: var(--accent);
+  font: 12px var(--mono);
+  overflow-wrap: anywhere;
+}
+
+.mobile-field-kind {
+  color: var(--violet);
+  font: 11px var(--mono);
+  overflow-wrap: anywhere;
+}
+
+.mobile-field-value {
+  color: var(--fg);
+  font: 12.5px var(--mono);
+  overflow-wrap: anywhere;
+}
+
+.mobile-field-details {
+  padding: 0 12px 12px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.mobile-kv {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  margin: 10px 0;
+  background: var(--line-soft);
+  border: 1px solid var(--line-soft);
+}
+
+.mobile-kv > div { min-width: 0; padding: 7px 8px; background: var(--bg-elev); }
+.mobile-kv dt { color: var(--fg-faint); font: 10px var(--mono); text-transform: uppercase; }
+.mobile-kv dd { margin: 2px 0 0; color: var(--fg); font: 11.5px var(--mono); overflow-wrap: anywhere; }
+.mobile-raw { word-break: break-all; }
+.mobile-detail-label { margin: 8px 0 5px; color: var(--fg-faint); font: 10.5px var(--mono); text-transform: uppercase; }
+.mobile-note { margin: 0; color: var(--fg-dim); font-size: 12px; overflow-wrap: anywhere; }
+
+@media (max-width: 620px) {
+  .desktop-fields { display: none; }
+  .mobile-fields { display: block; }
+}
+
 .ftable {
   width: 100%;
   border-collapse: collapse;

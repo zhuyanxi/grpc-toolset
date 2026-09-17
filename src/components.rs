@@ -105,7 +105,7 @@ pub async fn data_notice(language: Language) -> Result<impl View> {
 #[component]
 pub async fn wire_table(rows: Vec<wire::Row>, language: Language) -> Result<impl View> {
     Ok(view! {
-        <div class="table-wrap">
+        <div class="desktop-fields table-wrap">
             <table class="ftable">
                 <thead>
                     <tr>
@@ -118,7 +118,7 @@ pub async fn wire_table(rows: Vec<wire::Row>, language: Language) -> Result<impl
                     </tr>
                 </thead>
                 <tbody>
-                    for row in rows {
+                    for row in rows.clone() {
                         <tr>
                             <td class=(format!("path d{}", row.depth.min(4)))>(row.path)</td>
                             <td class="wire">(row.wire)</td>
@@ -142,6 +142,45 @@ pub async fn wire_table(rows: Vec<wire::Row>, language: Language) -> Result<impl
                 </tbody>
             </table>
         </div>
+        <div class="mobile-fields">
+            for row in rows {
+                <details class="mobile-field">
+                    <summary>
+                        <span class="mobile-field-head">
+                            <span class="mobile-field-path">(row.path)</span>
+                            <span class="mobile-field-kind">(row.kind)</span>
+                        </span>
+                        <span class="mobile-field-value">(row.value)</span>
+                    </summary>
+                    <div class="mobile-field-details">
+                        <dl class="mobile-kv">
+                            <div>
+                                <dt>(language.text("线类型", "Wire type"))</dt>
+                                <dd>(row.wire)</dd>
+                            </div>
+                            <div>
+                                <dt>(language.text("偏移", "Offset"))</dt>
+                                <dd>(format!("{:#x}", row.offset))</dd>
+                            </div>
+                            <div>
+                                <dt>(language.text("原始字节", "Raw bytes"))</dt>
+                                <dd class="mobile-raw">(row.hex)</dd>
+                            </div>
+                        </dl>
+                        <p class="mobile-detail-label">(language.text("候选解释", "Candidate readings"))</p>
+                        <div class="chips">
+                            for reading in row.readings {
+                                <span class=(format!("chip{}", if reading.primary { " is-primary" } else { "" }))>
+                                    <b>(reading.label)</b>
+                                    " "
+                                    (reading.value)
+                                </span>
+                            }
+                        </div>
+                    </div>
+                </details>
+            }
+        </div>
     })
 }
 
@@ -149,7 +188,7 @@ pub async fn wire_table(rows: Vec<wire::Row>, language: Language) -> Result<impl
 #[component]
 pub async fn schema_table(rows: Vec<schema::Row>, language: Language) -> Result<impl View> {
     Ok(view! {
-        <div class="table-wrap">
+        <div class="desktop-fields table-wrap">
             <table class="ftable">
                 <thead>
                     <tr>
@@ -162,7 +201,7 @@ pub async fn schema_table(rows: Vec<schema::Row>, language: Language) -> Result<
                     </tr>
                 </thead>
                 <tbody>
-                    for row in rows {
+                    for row in rows.clone() {
                         <tr>
                             <td class=(format!("path d{}", row.depth.min(4)))>
                                 (row.name)
@@ -180,6 +219,39 @@ pub async fn schema_table(rows: Vec<schema::Row>, language: Language) -> Result<
                     }
                 </tbody>
             </table>
+        </div>
+        <div class="mobile-fields">
+            for row in rows {
+                <details class="mobile-field">
+                    <summary>
+                        <span class="mobile-field-head">
+                            <span class="mobile-field-path">(row.name)</span>
+                            <span class="mobile-field-kind">(row.kind)</span>
+                        </span>
+                        <span class="mobile-field-value">(row.value)</span>
+                    </summary>
+                    <div class="mobile-field-details">
+                        <dl class="mobile-kv">
+                            <div>
+                                <dt>"#"</dt>
+                                <dd>(row.number)</dd>
+                            </div>
+                            <div>
+                                <dt>(language.text("基数", "Cardinality"))</dt>
+                                <dd>(row.cardinality)</dd>
+                            </div>
+                            <div>
+                                <dt>(language.text("载荷字节", "Payload bytes"))</dt>
+                                <dd class="mobile-raw">(row.payload_hex.unwrap_or_default())</dd>
+                            </div>
+                        </dl>
+                        if !row.note.is_empty() {
+                            <p class="mobile-detail-label">(language.text("备注", "Note"))</p>
+                            <p class="mobile-note">(row.note)</p>
+                        }
+                    </div>
+                </details>
+            }
         </div>
     })
 }
