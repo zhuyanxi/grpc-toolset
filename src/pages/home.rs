@@ -7,7 +7,7 @@ use topcoat::{
     view::{View, view},
 };
 
-use crate::i18n::language_from_request;
+use crate::i18n::{language_from_request, language_href};
 
 const WIRE_TYPES: [(&str, &str, &str, &str); 6] = [
     (
@@ -67,6 +67,8 @@ const FRAME_DUMP_EN: &str =
 #[page("/")]
 async fn home(cx: &Cx) -> Result<impl View> {
     let language = language_from_request(cx);
+    let wire_href = format!("{}&example=1", language_href("/wire", language));
+    let schema_href = language_href("/schema", language);
 
     Ok(view! {
         <div class="page-head">
@@ -80,6 +82,42 @@ async fn home(cx: &Cx) -> Result<impl View> {
         </div>
 
         <div class="stack">
+            <section class="task-picker" aria-labelledby="task-picker-title">
+                <div class="task-picker-head">
+                    <div>
+                        <p class="sect-label">(language.text("从任务开始", "Start with a task"))</p>
+                        <h2 id="task-picker-title" class="task-picker-title">
+                            (language.text("你手里有 .proto Schema 吗？", "Do you have a .proto schema?"))
+                        </h2>
+                    </div>
+                    <span class="panel-tag">"choose"</span>
+                </div>
+                <div class="task-grid">
+                    <a class="task-card" href=(wire_href)>
+                        <span class="task-card-kicker">"01 / wire"</span>
+                        <strong>(language.text("没有 .proto，检查原始字节", "No .proto, inspect raw bytes"))</strong>
+                        <span class="task-card-copy">
+                            (language.text(
+                                "粘贴 hex 或 base64，查看 gRPC 帧边界、字段树和候选解释。",
+                                "Paste hex or base64 to inspect gRPC frame boundaries, fields, and candidate readings."
+                            ))
+                        </span>
+                        <span class="task-card-action">(language.text("打开并载入示例 →", "Open with example →"))</span>
+                    </a>
+                    <a class="task-card" href=(schema_href)>
+                        <span class="task-card-kicker">"02 / schema"</span>
+                        <strong>(language.text("有 .proto，编解码 JSON / 字节", "Have a .proto, encode / decode"))</strong>
+                        <span class="task-card-copy">
+                            (language.text(
+                                "粘贴 Schema，在内存中编译，并在 JSON 与 protobuf 字节之间转换。",
+                                "Paste a schema, compile it in memory, and convert between JSON and protobuf bytes."
+                            ))
+                        </span>
+                        <span class="task-card-action">(language.text("打开 Schema 工作台 →", "Open schema workbench →"))</span>
+                    </a>
+                </div>
+            </section>
+
             <section class="panel">
                 <div class="panel-head">
                     <h2 class="panel-title">(language.text("两条解析路径", "Two decoding paths"))</h2>

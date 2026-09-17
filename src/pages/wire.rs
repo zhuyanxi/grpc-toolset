@@ -6,7 +6,7 @@
 use topcoat::{
     Result,
     context::Cx,
-    router::page,
+    router::{page, request::uri},
     runtime::{Event, shard, signal},
     view::{View, view},
 };
@@ -49,10 +49,25 @@ enum Phase {
 async fn wire_page(cx: &Cx) -> Result<impl View> {
     let language = language_from_request(cx);
     let language_code = signal(cx, || language.code().to_owned());
+    let example_requested = uri(cx).query().is_some_and(|query| {
+        query
+            .split('&')
+            .any(|part| part == "example=1" || part == "example=true")
+    });
+    let initial_payload = if example_requested {
+        SAMPLE.to_owned()
+    } else {
+        String::new()
+    };
     // 输入框草稿：只在浏览器里读写，服务端不读，因此打字不会触发任何请求。
-    let payload = signal(cx, String::new);
+    let payload = signal(cx, move || initial_payload.clone());
     // 点击「解析载荷」后提交的快照：作为参数传给 shard，变化即触发结果区重渲染。
-    let committed = signal(cx, String::new);
+    let initial_committed = if example_requested {
+        SAMPLE.to_owned()
+    } else {
+        String::new()
+    };
+    let committed = signal(cx, move || initial_committed.clone());
     let encoding = signal(cx, || "auto".to_owned());
     let framing = signal(cx, || "auto".to_owned());
 
