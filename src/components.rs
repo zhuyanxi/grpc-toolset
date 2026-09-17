@@ -31,9 +31,19 @@ pub async fn banner(tone: &str, title: &str, body: String) -> Result<impl View> 
     Ok(view! {
         <div
             class=(format!("banner banner-{tone}"))
-            role="status"
-            aria-live="polite"
+            role="alert"
+            aria-live="assertive"
         >
+            <div class="banner-title">(title)</div>
+            <div>(body)</div>
+        </div>
+    })
+}
+
+#[component]
+pub async fn passive_error(title: &str, body: String) -> Result<impl View> {
+    Ok(view! {
+        <div class="banner banner-err" role="status" aria-live="polite">
             <div class="banner-title">(title)</div>
             <div>(body)</div>
         </div>

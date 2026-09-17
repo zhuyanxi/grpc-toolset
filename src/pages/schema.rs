@@ -12,7 +12,7 @@ use topcoat::{
 };
 
 use crate::{
-    components::{banner, data_notice, metrics, schema_table},
+    components::{banner, data_notice, metrics, passive_error, schema_table},
     i18n::{Language, language_from_request},
     pb::{
         codec,
@@ -147,10 +147,13 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
                             id="schema-src"
                             class="textarea proto"
                             spellcheck="false"
+                            aria-invalid=(if schema_error.is_empty() { "false" } else { "true" })
+                            aria-describedby="schema-src-hint schema-apply-result"
+                            aria-errormessage="schema-apply-result"
                             :value=$(proto.get())
                             @input=$(|e: Event| proto.set(e.target.value))
                         ></textarea>
-                        <span class="hint">(language.text(
+                        <span id="schema-src-hint" class="hint">(language.text(
                             "改动后点击「应用 Schema」编译；标准库 google/protobuf/* 可直接 import",
                             "Click “Apply schema” after editing; google/protobuf/* standard imports are available"
                         ))</span>
@@ -165,7 +168,7 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
 
                     <div id="schema-apply-result" class="result-region" aria-live="polite" aria-atomic="true">
                         if !schema_error.is_empty() {
-                        <div class="banner banner-err">
+                        <div class="banner banner-err" role="alert" aria-live="assertive">
                             <div class="banner-title">(language.text("schema 编译失败", "Schema compilation failed"))</div>
                             <div>(schema_error)</div>
                         </div>
@@ -202,6 +205,9 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
                                     id="schema-msg"
                                     class="input"
                                     spellcheck="false"
+                                    aria-invalid="false"
+                                    aria-describedby="schema-decode-result"
+                                    aria-errormessage="schema-decode-result"
                                     :value=$(message.get())
                                     @change=$(|e: Event| message.set(e.target.value))
                                 >
@@ -227,13 +233,18 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
                                 id="schema-payload"
                                 class="textarea"
                                 spellcheck="false"
+                                aria-invalid="false"
+                                aria-describedby="schema-payload-hint schema-decode-result"
+                                aria-errormessage="schema-decode-result"
                                 :value=$(payload.get())
                                 @input=$(|e: Event| payload.set(e.target.value))
                             ></textarea>
+                            <span id="schema-payload-hint" class="hint">(language.text("输入 protobuf 字节或编码文本", "Enter protobuf bytes or encoded text"))</span>
                         </div>
 
                         <button
                             class="btn btn-primary"
+                            aria-controls="schema-decode-result"
                             @click=$(|_e| {
                                 let next = payload.get();
                                 decode_status.set(if next.trim().is_empty() {
@@ -282,13 +293,18 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
                                 id="schema-json"
                                 class="textarea tall"
                                 spellcheck="false"
+                                aria-invalid="false"
+                                aria-describedby="schema-json-hint schema-encode-result"
+                                aria-errormessage="schema-encode-result"
                                 :value=$(json.get())
                                 @input=$(|e: Event| json.set(e.target.value))
                             ></textarea>
+                            <span id="schema-json-hint" class="hint">(language.text("输入符合当前 Schema 的 JSON", "Enter JSON matching the current schema"))</span>
                         </div>
 
                         <button
                             class="btn btn-primary"
+                            aria-controls="schema-encode-result"
                             @click=$(|_e| {
                                 let next = json.get();
                                 encode_status.set(if next.trim().is_empty() {
@@ -338,6 +354,7 @@ async fn decode_result(
     let mut json = String::new();
     let mut meta: Vec<(String, String)> = Vec::new();
     let mut limit: Option<LimitReport> = None;
+    let mut schema_unavailable = false;
 
     if !payload.trim().is_empty() {
         phase = Phase::Failed;
@@ -389,6 +406,8 @@ async fn decode_result(
                     }
                 }
             }
+        } else {
+            schema_unavailable = true;
         }
     }
 
@@ -396,11 +415,20 @@ async fn decode_result(
         match phase {
             Phase::Idle => <div class="empty">(language.text("尚未提交载荷", "No payload submitted"))</div>,
 
-            Phase::Failed => banner(
-                tone: "err",
-                title: language.text("反序列化失败", "Deserialization failed"),
-                body: error,
-            ),
+            Phase::Failed => {
+                if schema_unavailable {
+                    passive_error(
+                        title: language.text("反序列化不可用", "Deserialization unavailable"),
+                        body: error,
+                    )
+                } else {
+                    banner(
+                        tone: "err",
+                        title: language.text("反序列化失败", "Deserialization failed"),
+                        body: error,
+                    )
+                }
+            },
 
             Phase::Done => {
                 <div class="result-state result-state-ok" role="status">
@@ -439,6 +467,7 @@ async fn encode_result(
     let mut base64 = String::new();
     let mut meta: Vec<(String, String)> = Vec::new();
     let mut limit: Option<LimitReport> = None;
+    let mut schema_unavailable = false;
 
     if !json.trim().is_empty() {
         phase = Phase::Failed;
@@ -476,6 +505,8 @@ async fn encode_result(
                 }
                 Err(err) => error = err,
             }
+        } else {
+            schema_unavailable = true;
         }
     }
 
@@ -483,11 +514,20 @@ async fn encode_result(
         match phase {
             Phase::Idle => <div class="empty">(language.text("尚未提交 JSON", "No JSON submitted"))</div>,
 
-            Phase::Failed => banner(
-                tone: "err",
-                title: language.text("序列化失败", "Serialization failed"),
-                body: error,
-            ),
+            Phase::Failed => {
+                if schema_unavailable {
+                    passive_error(
+                        title: language.text("序列化不可用", "Serialization unavailable"),
+                        body: error,
+                    )
+                } else {
+                    banner(
+                        tone: "err",
+                        title: language.text("序列化失败", "Serialization failed"),
+                        body: error,
+                    )
+                }
+            },
 
             Phase::Done => {
                 <div class="result-state result-state-ok" role="status">

@@ -14,7 +14,7 @@ pub const CSS: &str = r##"
   --line-soft: #161c26;
   --fg: #d9dee7;
   --fg-dim: #8b95a7;
-  --fg-faint: #5c6676;
+  --fg-faint: #8b95a7;
   --accent: #4cc2ff;
   --accent-dim: #1d6b8f;
   --ok: #3fb950;
@@ -407,6 +407,11 @@ a:hover { text-decoration: underline; }
   outline: none;
   border-color: var(--accent-dim);
   box-shadow: 0 0 0 3px rgba(76, 194, 255, 0.09);
+}
+
+:where(a, button, input, textarea, select):focus-visible {
+  outline: 2px solid var(--accent) !important;
+  outline-offset: 2px;
 }
 
 .textarea { min-height: 92px; }

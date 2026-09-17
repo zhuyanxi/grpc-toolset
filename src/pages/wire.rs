@@ -120,10 +120,13 @@ async fn wire_page(cx: &Cx) -> Result<impl View> {
                             class="textarea tall"
                             spellcheck="false"
                             placeholder="0a 04 67 72 70 63 10 96 01 …"
+                            aria-invalid="false"
+                            aria-describedby="wire-input-hint wire-result-content"
+                            aria-errormessage="wire-result-content"
                             :value=$(payload.get())
                             @input=$(|e: Event| payload.set(e.target.value))
                         ></textarea>
-                        <span class="hint">
+                        <span id="wire-input-hint" class="hint">
                             (language.text(
                                 "支持 0a 05 …、0a:05:…、\\x0a\\x05 以及标准 / URL 安全的 base64",
                                 "Accepts 0a 05 …, 0a:05:…, \\x0a\\x05, and standard / URL-safe base64"
@@ -162,6 +165,7 @@ async fn wire_page(cx: &Cx) -> Result<impl View> {
 
                     <button
                         class="btn btn-primary"
+                        aria-controls="wire-result-content"
                         @click=$(|_e| {
                             let next = payload.get();
                             submit_status.set(if next.trim().is_empty() {
@@ -284,7 +288,7 @@ async fn wire_result(
                                 <span>(format!("{} {}", language.text("嵌套深度", "Nesting depth"), out.depth))</span>
                             </div>
                             if !out.error_text.is_empty() {
-                                <div class="banner banner-err">(out.error_text)</div>
+                                <div class="banner banner-err" role="alert" aria-live="assertive">(out.error_text)</div>
                             }
                             if !out.problem_text.is_empty() {
                                 <div class="banner banner-info">(out.problem_text)</div>
