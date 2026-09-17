@@ -6,6 +6,7 @@ use topcoat::{
 };
 
 use crate::{
+    errors::ActionableError,
     i18n::{Language, language_href},
     pb::{schema, wire},
 };
@@ -25,27 +26,59 @@ pub async fn metrics(items: Vec<(String, String)>) -> Result<impl View> {
     })
 }
 
-/// 提示条，`tone` 取 `err` / `ok` / `info`。
 #[component]
-pub async fn banner(tone: &str, title: &str, body: String) -> Result<impl View> {
+pub async fn actionable_error(detail: String, language: Language) -> Result<impl View> {
+    let error = ActionableError::from_detail(detail);
+
     Ok(view! {
-        <div
-            class=(format!("banner banner-{tone}"))
-            role="alert"
-            aria-live="assertive"
-        >
-            <div class="banner-title">(title)</div>
-            <div>(body)</div>
+        <div class="actionable-error banner banner-err" role="alert" aria-live="assertive">
+            <div class="banner-title">(error.title(language))</div>
+            <p class="error-reason">(error.reason(language))</p>
+            <p class="error-action">(error.action(language))</p>
+            <details class="technical-details">
+                <summary>(language.text("查看技术详情", "View technical details"))</summary>
+                <code>(error.technical_detail())</code>
+            </details>
         </div>
     })
 }
 
 #[component]
-pub async fn passive_error(title: &str, body: String) -> Result<impl View> {
+pub async fn passive_actionable_error(detail: String, language: Language) -> Result<impl View> {
+    let error = ActionableError::from_detail(detail);
+
     Ok(view! {
-        <div class="banner banner-err" role="status" aria-live="polite">
-            <div class="banner-title">(title)</div>
-            <div>(body)</div>
+        <div class="actionable-error banner banner-err" role="status" aria-live="polite">
+            <div class="banner-title">(error.title(language))</div>
+            <p class="error-reason">(error.reason(language))</p>
+            <p class="error-action">(error.action(language))</p>
+            <details class="technical-details">
+                <summary>(language.text("查看技术详情", "View technical details"))</summary>
+                <code>(error.technical_detail())</code>
+            </details>
+        </div>
+    })
+}
+
+#[component]
+pub async fn unknown_fields_notice(unknown: Vec<u32>, language: Language) -> Result<impl View> {
+    let fields = unknown
+        .iter()
+        .map(|number| format!("#{number}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+
+    Ok(view! {
+        <div class="banner banner-info" role="status" aria-live="polite">
+            <div class="banner-title">(language.text("发现未知字段", "Unknown fields found"))</div>
+            <div>
+                (language.text(
+                    "这些字段不在当前 Schema 中，可能表示 Schema 版本不匹配。",
+                    "These fields are not in the current schema and may indicate a schema-version mismatch."
+                ))
+                " "
+                <span class="raw">(fields)</span>
+            </div>
         </div>
     })
 }

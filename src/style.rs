@@ -501,6 +501,21 @@ a:hover { text-decoration: underline; }
   opacity: 0.8;
 }
 
+.actionable-error p { margin: 4px 0; }
+.error-reason { color: var(--fg); }
+.error-action { color: var(--fg-dim); }
+.technical-details { margin-top: 8px; color: var(--fg-dim); }
+.technical-details summary { cursor: pointer; color: var(--accent); }
+.technical-details code {
+  display: block;
+  max-height: 160px;
+  margin-top: 6px;
+  overflow: auto;
+  color: var(--fg-faint);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 .kv {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));

@@ -3,6 +3,7 @@
 //! gRPC Toolset —— 基于 Topcoat 的 gRPC 消息调试与处理站点。
 
 mod components;
+mod errors;
 mod i18n;
 mod layout;
 mod pages;

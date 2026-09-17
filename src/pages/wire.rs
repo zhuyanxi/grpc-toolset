@@ -12,7 +12,7 @@ use topcoat::{
 };
 
 use crate::{
-    components::{banner, data_notice, metrics, wire_table},
+    components::{actionable_error, data_notice, metrics, wire_table},
     i18n::{Language, language_from_request},
     pb::{
         codec, frame,
@@ -245,11 +245,7 @@ async fn wire_result(
                 ))
             </div>,
 
-            Phase::Failed => banner(
-                tone: "err",
-                title: language.text("解析失败", "Decoding failed"),
-                body: error,
-            ),
+            Phase::Failed => actionable_error(detail: error, language: language),
 
             Phase::Done => {
                 <div class="result-state result-state-ok" role="status">
@@ -260,6 +256,16 @@ async fn wire_result(
                     })
                 </div>
                 metrics(items: summary)
+
+                <div class="banner banner-info" role="status" aria-live="polite">
+                    <div class="banner-title">(language.text("候选解释", "Candidate readings"))</div>
+                    <div>
+                        (language.text(
+                            "无 Schema 结果是启发式候选，不代表确定的字段类型。",
+                            "Schema-free results are heuristic candidates, not authoritative field types."
+                        ))
+                    </div>
+                </div>
 
                 if let Some(limit) = limit {
                     <div class="banner banner-info">(limit.message(language))</div>
@@ -287,11 +293,22 @@ async fn wire_result(
                                 }
                                 <span>(format!("{} {}", language.text("嵌套深度", "Nesting depth"), out.depth))</span>
                             </div>
+                            if out.compressed {
+                                <div class="banner banner-info" role="status" aria-live="polite">
+                                    <div class="banner-title">(language.text("压缩帧未解压", "Compressed frame not decompressed"))</div>
+                                    <div>
+                                        (language.text(
+                                            "当前工具只标记压缩帧，不会自动解压；请先在工具外解压后再解析。",
+                                            "This tool marks compressed frames but does not decompress them; decompress externally before parsing."
+                                        ))
+                                    </div>
+                                </div>
+                            }
                             if !out.error_text.is_empty() {
-                                <div class="banner banner-err" role="alert" aria-live="assertive">(out.error_text)</div>
+                                actionable_error(detail: out.error_text, language: language)
                             }
                             if !out.problem_text.is_empty() {
-                                <div class="banner banner-info">(out.problem_text)</div>
+                                actionable_error(detail: out.problem_text, language: language)
                             }
                             if out.rows.is_empty() {
                                 <div class="empty">(language.text("该帧没有解析出任何字段", "This frame contained no decoded fields"))</div>

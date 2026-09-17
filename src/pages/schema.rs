@@ -12,7 +12,10 @@ use topcoat::{
 };
 
 use crate::{
-    components::{banner, data_notice, metrics, passive_error, schema_table},
+    components::{
+        actionable_error, data_notice, metrics, passive_actionable_error, schema_table,
+        unknown_fields_notice,
+    },
     i18n::{Language, language_from_request},
     pb::{
         codec,
@@ -102,7 +105,13 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
         &mut compile_budget,
     ) {
         Ok(parsed) => (String::new(), parsed.messages().to_vec()),
-        Err(err) => (err, Vec::new()),
+        Err(err) => (
+            format!(
+                "{}: {err}",
+                language.text("schema 编译失败", "Schema compilation failed")
+            ),
+            Vec::new(),
+        ),
     };
 
     Ok(view! {
@@ -168,10 +177,7 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
 
                     <div id="schema-apply-result" class="result-region" aria-live="polite" aria-atomic="true">
                         if !schema_error.is_empty() {
-                        <div class="banner banner-err" role="alert" aria-live="assertive">
-                            <div class="banner-title">(language.text("schema 编译失败", "Schema compilation failed"))</div>
-                            <div>(schema_error)</div>
-                        </div>
+                            actionable_error(detail: schema_error, language: language)
                         }
 
                         if !messages.is_empty() {
@@ -355,6 +361,7 @@ async fn decode_result(
     let mut meta: Vec<(String, String)> = Vec::new();
     let mut limit: Option<LimitReport> = None;
     let mut schema_unavailable = false;
+    let mut unknown: Vec<u32> = Vec::new();
 
     if !payload.trim().is_empty() {
         phase = Phase::Failed;
@@ -401,6 +408,7 @@ async fn decode_result(
                             rows = decoded.rows;
                             json = decoded.json;
                             limit = decoded.limit;
+                            unknown = decoded.unknown;
                         }
                         Err(err) => error = err,
                     }
@@ -417,16 +425,9 @@ async fn decode_result(
 
             Phase::Failed => {
                 if schema_unavailable {
-                    passive_error(
-                        title: language.text("反序列化不可用", "Deserialization unavailable"),
-                        body: error,
-                    )
+                    passive_actionable_error(detail: error, language: language)
                 } else {
-                    banner(
-                        tone: "err",
-                        title: language.text("反序列化失败", "Deserialization failed"),
-                        body: error,
-                    )
+                    actionable_error(detail: error, language: language)
                 }
             },
 
@@ -441,6 +442,9 @@ async fn decode_result(
                 metrics(items: meta)
                 if let Some(limit) = limit {
                     <div class="banner banner-info">(limit.message(language))</div>
+                }
+                if !unknown.is_empty() {
+                    unknown_fields_notice(unknown: unknown, language: language)
                 }
                 schema_table(rows: rows, language: language)
                 <div class="sect">
@@ -516,16 +520,9 @@ async fn encode_result(
 
             Phase::Failed => {
                 if schema_unavailable {
-                    passive_error(
-                        title: language.text("序列化不可用", "Serialization unavailable"),
-                        body: error,
-                    )
+                    passive_actionable_error(detail: error, language: language)
                 } else {
-                    banner(
-                        tone: "err",
-                        title: language.text("序列化失败", "Serialization failed"),
-                        body: error,
-                    )
+                    actionable_error(detail: error, language: language)
                 }
             },
 
