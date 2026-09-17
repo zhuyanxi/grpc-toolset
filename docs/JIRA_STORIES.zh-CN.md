@@ -4,6 +4,7 @@
 **目标：** 将产品内容、功能和 UI/UX 审计意见拆为可独立排期、开发、验收和关闭的 Jira Story。  
 **状态：** 建议 backlog，尚未导入 Jira。  
 **说明：** 下列 `GTS-xxx` 是占位编号；导入时替换为实际 Jira 项目 Key。工作量为建议 Story Point，需由实际团队校准。
+**Story 状态：** `approved` 表示已完成并通过当前验收；`TODO` 表示尚未完成。
 
 ## 范围约束
 
@@ -48,6 +49,7 @@
 | 字段 | 内容 |
 | --- | --- |
 | Issue type | Story |
+| Status | approved |
 | Epic | 产品边界与核心交互 |
 | Priority | P0 |
 | 建议工作量 | 3 SP |
@@ -90,6 +92,7 @@
 | 字段 | 内容 |
 | --- | --- |
 | Issue type | Story |
+| Status | approved |
 | Epic | 产品边界与核心交互 |
 | Priority | P0 |
 | 建议工作量 | 8 SP |
@@ -132,6 +135,7 @@
 | 字段 | 内容 |
 | --- | --- |
 | Issue type | Story |
+| Status | approved |
 | Epic | 产品边界与核心交互 |
 | Priority | P0 |
 | 建议工作量 | 3 SP |
@@ -177,6 +181,7 @@
 | 字段 | 内容 |
 | --- | --- |
 | Issue type | Story |
+| Status | approved |
 | Epic | Beta 工作流与无障碍体验 |
 | Priority | P1 |
 | 建议工作量 | 3 SP |
@@ -210,6 +215,7 @@
 | 字段 | 内容 |
 | --- | --- |
 | Issue type | Story |
+| Status | approved |
 | Epic | Beta 工作流与无障碍体验 |
 | Priority | P1 |
 | 建议工作量 | 3 SP |
@@ -244,6 +250,7 @@
 | 字段 | 内容 |
 | --- | --- |
 | Issue type | Story |
+| Status | approved |
 | Epic | Beta 工作流与无障碍体验 |
 | Priority | P1 |
 | 建议工作量 | 5 SP |
@@ -278,6 +285,7 @@
 | 字段 | 内容 |
 | --- | --- |
 | Issue type | Story |
+| Status | approved |
 | Epic | Beta 工作流与无障碍体验 |
 | Priority | P1 |
 | 建议工作量 | 5 SP |
@@ -312,6 +320,7 @@
 | 字段 | 内容 |
 | --- | --- |
 | Issue type | Story |
+| Status | approved |
 | Epic | Beta 工作流与无障碍体验 |
 | Priority | P1 |
 | 建议工作量 | 5 SP |
@@ -346,6 +355,7 @@
 | 字段 | 内容 |
 | --- | --- |
 | Issue type | Story |
+| Status | approved |
 | Epic | Beta 工作流与无障碍体验 |
 | Priority | P1 |
 | 建议工作量 | 5 SP |
@@ -385,6 +395,7 @@
 | 字段 | 内容 |
 | --- | --- |
 | Issue type | Story |
+| Status | approved |
 | Epic | 产品质量与交互回归 |
 | Priority | P1 |
 | 建议工作量 | 8 SP |
@@ -432,6 +443,7 @@
 | 字段 | 内容 |
 | --- | --- |
 | Issue type | Story |
+| Status | TODO |
 | Epic | 证据驱动的产品扩展 |
 | Priority | P2 |
 | 建议工作量 | 8 SP |
@@ -465,6 +477,7 @@
 | 字段 | 内容 |
 | --- | --- |
 | Issue type | Story |
+| Status | TODO |
 | Epic | 证据驱动的产品扩展 |
 | Priority | P2 |
 | 建议工作量 | 5 SP |
@@ -498,6 +511,7 @@
 | 字段 | 内容 |
 | --- | --- |
 | Issue type | Story |
+| Status | TODO |
 | Epic | 证据驱动的产品扩展 |
 | Priority | P2 |
 | 建议工作量 | 5 SP |
@@ -532,6 +546,7 @@
 | 字段 | 内容 |
 | --- | --- |
 | Issue type | Story |
+| Status | TODO |
 | Epic | 证据驱动的产品扩展 |
 | Priority | P2 |
 | 建议工作量 | 13 SP |
@@ -566,6 +581,7 @@
 | 字段 | 内容 |
 | --- | --- |
 | Issue type | Story |
+| Status | TODO |
 | Epic | 证据驱动的产品扩展 |
 | Priority | P2 |
 | 建议工作量 | 5 SP |
