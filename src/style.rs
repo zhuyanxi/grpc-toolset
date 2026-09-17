@@ -90,6 +90,8 @@ a:hover { text-decoration: underline; }
   overflow-x: auto;
 }
 
+.nav-menu-toggle, .nav-backdrop { display: none; }
+
 .navlink {
   padding: 6px 12px;
   border-radius: 6px;
@@ -179,7 +181,61 @@ a:hover { text-decoration: underline; }
   .shell { padding: 16px 12px; }
   .topbar { padding: 0 12px; gap: 12px; height: 52px; }
   .topbar-tail { display: none; }
+  .brand-sub { display: none; }
   .language-switcher { margin-left: auto; }
+  .nav-menu-toggle {
+    position: relative;
+    z-index: 3;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 34px;
+    padding: 6px 10px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--bg-elev);
+    color: var(--fg);
+    font: 600 12px var(--sans);
+    cursor: pointer;
+  }
+  .nav-menu-toggle:hover { border-color: var(--accent-dim); }
+  .nav-menu-toggle:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .menu-icon { color: var(--accent); font-size: 15px; line-height: 1; }
+  .nav-backdrop {
+    position: fixed;
+    top: 52px;
+    left: 0;
+    right: 0;
+    z-index: 1;
+    display: block;
+    width: 100%;
+    height: calc(100vh - 52px);
+    padding: 0;
+    border: 0;
+    background: rgba(7, 10, 15, 0.72);
+    cursor: default;
+  }
+  .nav {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 12px;
+    right: 12px;
+    z-index: 2;
+    display: none;
+    flex-direction: column;
+    gap: 4px;
+    overflow: visible;
+    padding: 6px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--bg-elev);
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.32);
+  }
+  .nav.is-open { display: flex; }
+  .navlink { width: 100%; padding: 10px 12px; }
 }
 
 /* ---------- 面板 ---------- */

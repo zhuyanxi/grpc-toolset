@@ -6,6 +6,7 @@ use topcoat::{
     Result,
     context::Cx,
     router::{Slot, layout, request::uri},
+    runtime::{Event, signal},
     view::{View, component, view},
 };
 
@@ -26,6 +27,7 @@ const FOOTER_NOTE_EN: &str = "Schema-free parsing uses wire-format heuristics; r
 async fn root(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
     let current = uri(cx).path().to_owned();
     let language = language_from_request(cx);
+    let menu_open = signal(cx, || false);
     let icp_number = env::var("GRPC_TOOLSET_ICP_NUMBER")
         .ok()
         .filter(|value| !value.trim().is_empty());
@@ -69,7 +71,43 @@ async fn root(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
                         <span>"Toolset"</span>
                         <span class="brand-sub">(language.text("线格式检查器", "wire inspector"))</span>
                     </div>
-                    <nav class="nav">
+                    <button
+                        class="nav-menu-toggle"
+                        type="button"
+                        aria-controls="primary-nav"
+                        aria-expanded=(if menu_open.get() { "true" } else { "false" })
+                        aria-label=(language.text("打开工具菜单", "Open tools menu"))
+                        @click=$(|_e| menu_open.set(!menu_open.get()))
+                        @keydown=$(|e: Event| {
+                            if e.key == "Escape" {
+                                e.prevent_default();
+                                menu_open.set(false);
+                            }
+                        })
+                    >
+                        <span class="menu-icon" aria-hidden="true">"☰"</span>
+                        <span>(language.text("工具", "Tools"))</span>
+                    </button>
+                    if menu_open.get() {
+                        <button
+                            class="nav-backdrop"
+                            type="button"
+                            aria-label=(language.text("关闭工具菜单", "Close tools menu"))
+                            @click=$(|_e| menu_open.set(false))
+                        ></button>
+                    }
+                    <nav
+                        id="primary-nav"
+                        class=(if menu_open.get() { "nav is-open" } else { "nav" })
+                        aria-label=(language.text("主要工具", "Primary tools"))
+                        @keydown=$(|e: Event| {
+                            if e.key == "Escape" {
+                                e.prevent_default();
+                                e.stop_propagation();
+                                menu_open.set(false);
+                            }
+                        })
+                    >
                         for (href, chinese, english) in NAV {
                             nav_link(
                                 path: href,
