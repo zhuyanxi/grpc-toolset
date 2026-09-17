@@ -355,6 +355,28 @@ a:hover { text-decoration: underline; }
 
 .panel-body { padding: 14px; }
 
+.result-region { min-width: 0; }
+
+.submit-feedback {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 18px;
+  margin-top: 8px;
+  color: var(--fg-dim);
+  font-size: 11.5px;
+}
+
+.submit-feedback-pending { color: var(--warn); }
+.result-jump { font-family: var(--mono); font-size: 11px; }
+
+.result-state {
+  margin-bottom: 10px;
+  color: var(--ok);
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+
 /* ---------- 表单 ---------- */
 
 .field { display: grid; gap: 6px; margin-bottom: 12px; }

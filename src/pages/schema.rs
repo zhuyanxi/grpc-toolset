@@ -77,6 +77,9 @@ enum Phase {
 async fn schema_page(cx: &Cx) -> Result<impl View> {
     let language = language_from_request(cx);
     let language_code = signal(cx, || language.code().to_owned());
+    let apply_status = signal(cx, || "idle".to_owned());
+    let decode_status = signal(cx, || "idle".to_owned());
+    let encode_status = signal(cx, || "idle".to_owned());
     let proto = signal(cx, || SAMPLE_PROTO.to_owned());
     let applied = signal(cx, || SAMPLE_PROTO.to_owned());
     let message = signal(cx, || SAMPLE_MESSAGE.to_owned());
@@ -127,7 +130,10 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
                         </button>
                         <button
                             class="btn btn-sm btn-primary"
-                            @click=$(|_e| applied.set(proto.get()))
+                            @click=$(|_e| {
+                                apply_status.set("pending".to_owned());
+                                applied.set(proto.get());
+                            })
                         >
                             (language.text("应用 Schema", "Apply schema"))
                         </button>
@@ -150,14 +156,25 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
                         ))</span>
                     </div>
 
-                    if !schema_error.is_empty() {
+                    <div class="submit-feedback" role="status" aria-live="polite">
+                        if apply_status.get() == "pending" {
+                            <span class="submit-feedback-pending">(language.text("正在应用 Schema…", "Applying schema…"))</span>
+                            <a class="result-jump" href="#schema-apply-result">(language.text("查看编译结果 →", "View compile result →"))</a>
+                        }
+                    </div>
+
+                    <div id="schema-apply-result" class="result-region" aria-live="polite" aria-atomic="true">
+                        if !schema_error.is_empty() {
                         <div class="banner banner-err">
                             <div class="banner-title">(language.text("schema 编译失败", "Schema compilation failed"))</div>
                             <div>(schema_error)</div>
                         </div>
-                    }
+                        }
 
-                    if !messages.is_empty() {
+                        if !messages.is_empty() {
+                            <div class="result-state result-state-ok" role="status">
+                                (language.text("Schema 已应用", "Schema applied"))
+                            </div>
                         <div class="field">
                             <span class="sect-label">(language.text("已定义的消息（点击填入目标消息名）", "Defined messages (click to fill the target message)"))</span>
                             <div class="msgpick">
@@ -166,7 +183,8 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
                                 }
                             </div>
                         </div>
-                    }
+                        }
+                    </div>
                 </div>
             </section>
 
@@ -216,12 +234,26 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
 
                         <button
                             class="btn btn-primary"
-                            @click=$(|_e| payload_committed.set(payload.get()))
+                            @click=$(|_e| {
+                                let next = payload.get();
+                                decode_status.set(if next.trim().is_empty() {
+                                    "idle".to_owned()
+                                } else {
+                                    "pending".to_owned()
+                                });
+                                payload_committed.set(next);
+                            })
                         >
                             (language.text("反序列化", "Deserialize"))
                         </button>
+                        <div class="submit-feedback" role="status" aria-live="polite">
+                            if decode_status.get() == "pending" {
+                                <span class="submit-feedback-pending">(language.text("正在反序列化…", "Deserializing…"))</span>
+                                <a class="result-jump" href="#schema-decode-result">(language.text("查看反序列化结果 →", "View deserialization result →"))</a>
+                            }
+                        </div>
 
-                        <div class="sect">
+                        <div id="schema-decode-result" class="sect result-region" aria-live="polite" aria-atomic="true">
                             decode_result(
                                 language: $(language_code.get()),
                                 proto: $(applied.get()),
@@ -257,12 +289,26 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
 
                         <button
                             class="btn btn-primary"
-                            @click=$(|_e| json_committed.set(json.get()))
+                            @click=$(|_e| {
+                                let next = json.get();
+                                encode_status.set(if next.trim().is_empty() {
+                                    "idle".to_owned()
+                                } else {
+                                    "pending".to_owned()
+                                });
+                                json_committed.set(next);
+                            })
                         >
                             (language.text("序列化", "Serialize"))
                         </button>
+                        <div class="submit-feedback" role="status" aria-live="polite">
+                            if encode_status.get() == "pending" {
+                                <span class="submit-feedback-pending">(language.text("正在序列化…", "Serializing…"))</span>
+                                <a class="result-jump" href="#schema-encode-result">(language.text("查看序列化结果 →", "View serialization result →"))</a>
+                            }
+                        </div>
 
-                        <div class="sect">
+                        <div id="schema-encode-result" class="sect result-region" aria-live="polite" aria-atomic="true">
                             encode_result(
                                 language: $(language_code.get()),
                                 proto: $(applied.get()),
@@ -357,6 +403,13 @@ async fn decode_result(
             ),
 
             Phase::Done => {
+                <div class="result-state result-state-ok" role="status">
+                    (if limit.is_some() {
+                        language.text("反序列化完成，结果已部分展示", "Deserialization complete; result is partially shown")
+                    } else {
+                        language.text("反序列化完成", "Deserialization complete")
+                    })
+                </div>
                 metrics(items: meta)
                 if let Some(limit) = limit {
                     <div class="banner banner-info">(limit.message(language))</div>
@@ -437,6 +490,13 @@ async fn encode_result(
             ),
 
             Phase::Done => {
+                <div class="result-state result-state-ok" role="status">
+                    (if limit.is_some() {
+                        language.text("序列化完成，结果已部分展示", "Serialization complete; result is partially shown")
+                    } else {
+                        language.text("序列化完成", "Serialization complete")
+                    })
+                </div>
                 metrics(items: meta)
                 if let Some(limit) = limit {
                     <div class="banner banner-info">(limit.message(language))</div>

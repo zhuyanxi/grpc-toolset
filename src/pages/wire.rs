@@ -49,6 +49,7 @@ enum Phase {
 async fn wire_page(cx: &Cx) -> Result<impl View> {
     let language = language_from_request(cx);
     let language_code = signal(cx, || language.code().to_owned());
+    let submit_status = signal(cx, || "idle".to_owned());
     let example_requested = uri(cx).query().is_some_and(|query| {
         query
             .split('&')
@@ -92,6 +93,7 @@ async fn wire_page(cx: &Cx) -> Result<impl View> {
                             class="btn btn-sm"
                             @click=$(|_e| {
                                 payload.set(SAMPLE.to_owned());
+                                submit_status.set("pending".to_owned());
                                 committed.set(SAMPLE.to_owned());
                             })
                         >
@@ -101,6 +103,7 @@ async fn wire_page(cx: &Cx) -> Result<impl View> {
                             class="btn btn-sm"
                             @click=$(|_e| {
                                 payload.set("".to_owned());
+                                submit_status.set("idle".to_owned());
                                 committed.set("".to_owned());
                             })
                         >
@@ -159,19 +162,33 @@ async fn wire_page(cx: &Cx) -> Result<impl View> {
 
                     <button
                         class="btn btn-primary"
-                        @click=$(|_e| committed.set(payload.get()))
+                        @click=$(|_e| {
+                            let next = payload.get();
+                            submit_status.set(if next.trim().is_empty() {
+                                "idle".to_owned()
+                            } else {
+                                "pending".to_owned()
+                            });
+                            committed.set(next);
+                        })
                     >
                         (language.text("解析载荷", "Decode payload"))
                     </button>
+                    <div class="submit-feedback" role="status" aria-live="polite">
+                        if submit_status.get() == "pending" {
+                            <span class="submit-feedback-pending">(language.text("正在提交…", "Submitting…"))</span>
+                            <a class="result-jump" href="#wire-result">(language.text("查看最新结果 →", "View latest result →"))</a>
+                        }
+                    </div>
                 </div>
             </section>
 
-            <section class="panel">
+            <section id="wire-result" class="panel">
                 <div class="panel-head">
-                    <h2 class="panel-title">(language.text("解析结果", "Decoded result"))</h2>
+                    <h2 id="wire-result-title" class="panel-title">(language.text("解析结果", "Decoded result"))</h2>
                     <span class="panel-tag">"output"</span>
                 </div>
-                <div class="panel-body">
+                <div id="wire-result-content" class="panel-body result-region" aria-live="polite" aria-atomic="true">
                     wire_result(
                         language: $(language_code.get()),
                         payload: $(committed.get()),
@@ -231,6 +248,13 @@ async fn wire_result(
             ),
 
             Phase::Done => {
+                <div class="result-state result-state-ok" role="status">
+                    (if limit.is_some() {
+                        language.text("解析完成，结果已部分展示", "Decode complete; result is partially shown")
+                    } else {
+                        language.text("解析完成", "Decode complete")
+                    })
+                </div>
                 metrics(items: summary)
 
                 if let Some(limit) = limit {

@@ -29,7 +29,11 @@ pub async fn metrics(items: Vec<(String, String)>) -> Result<impl View> {
 #[component]
 pub async fn banner(tone: &str, title: &str, body: String) -> Result<impl View> {
     Ok(view! {
-        <div class=(format!("banner banner-{tone}"))>
+        <div
+            class=(format!("banner banner-{tone}"))
+            role="status"
+            aria-live="polite"
+        >
             <div class="banner-title">(title)</div>
             <div>(body)</div>
         </div>
