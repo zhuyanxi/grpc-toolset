@@ -12,7 +12,7 @@ use topcoat::{
 };
 
 use crate::{
-    components::{actionable_error, data_notice, metrics, wire_table},
+    components::{actionable_error, copy_button, data_notice, metrics, wire_table},
     i18n::{Language, language_from_request},
     pb::{
         codec, frame,
@@ -123,6 +123,7 @@ async fn wire_page(cx: &Cx) -> Result<impl View> {
                             aria-invalid="false"
                             aria-describedby="wire-input-hint wire-result-content"
                             aria-errormessage="wire-result-content"
+                            data-submit-target="wire-submit"
                             :value=$(payload.get())
                             @input=$(|e: Event| payload.set(e.target.value))
                         ></textarea>
@@ -164,6 +165,7 @@ async fn wire_page(cx: &Cx) -> Result<impl View> {
                     </div>
 
                     <button
+                        id="wire-submit"
                         class="btn btn-primary"
                         aria-controls="wire-result-content"
                         @click=$(|_e| {
@@ -218,6 +220,7 @@ async fn wire_result(
     let mut frames: Vec<FrameOut> = Vec::new();
     let mut summary: Vec<(String, String)> = Vec::new();
     let mut dump = String::new();
+    let mut base64 = String::new();
     let mut limit: Option<LimitReport> = None;
 
     if !payload.trim().is_empty() {
@@ -231,6 +234,7 @@ async fn wire_result(
                 summary = out.summary;
                 frames = out.frames;
                 dump = out.dump;
+                base64 = out.base64;
                 limit = out.limit;
             }
         }
@@ -321,8 +325,28 @@ async fn wire_result(
                 </div>
 
                 <div class="sect">
-                    <p class="sect-label">(language.text("原始字节", "Raw bytes"))</p>
-                    <pre class="dump">(dump)</pre>
+                    <div class="output-head">
+                        <p class="sect-label">(language.text("原始字节 / hexdump", "Raw bytes / hexdump"))</p>
+                        copy_button(
+                            target: "wire-raw-bytes",
+                            chinese_label: "复制",
+                            english_label: "Copy",
+                            language: language,
+                        )
+                    </div>
+                    <pre id="wire-raw-bytes" class="dump">(dump)</pre>
+                </div>
+                <div class="sect">
+                    <div class="output-head">
+                        <p class="sect-label">"base64"</p>
+                        copy_button(
+                            target: "wire-base64",
+                            chinese_label: "复制",
+                            english_label: "Copy",
+                            language: language,
+                        )
+                    </div>
+                    <pre id="wire-base64" class="dump">(base64)</pre>
                 </div>
             },
         }
@@ -351,6 +375,7 @@ struct Output {
     summary: Vec<(String, String)>,
     frames: Vec<FrameOut>,
     dump: String,
+    base64: String,
     limit: Option<LimitReport>,
 }
 
@@ -412,6 +437,7 @@ fn analyze(input: &str, enc: &str, mode: &str, language: Language) -> Result<Out
         limit = message_limit.or(budget.report());
     }
 
+    let base64 = codec::to_base64_with_budget(&bytes, &mut budget);
     let summary = vec![
         (
             language.text("总字节", "Total bytes").to_owned(),
@@ -437,16 +463,14 @@ fn analyze(input: &str, enc: &str, mode: &str, language: Language) -> Result<Out
             language.text("最大嵌套", "Max depth").to_owned(),
             format!("{max_depth} {}", language.text("层", "levels")),
         ),
-        (
-            "base64".to_owned(),
-            codec::to_base64_with_budget(&bytes, &mut budget),
-        ),
+        ("base64".to_owned(), base64.clone()),
     ];
 
     Ok(Output {
         summary,
         frames: frames_out,
         dump: codec::hexdump_with_budget(&bytes, language, &mut budget),
+        base64,
         limit,
     })
 }

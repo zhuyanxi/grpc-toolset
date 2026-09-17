@@ -13,8 +13,8 @@ use topcoat::{
 
 use crate::{
     components::{
-        actionable_error, data_notice, metrics, passive_actionable_error, schema_table,
-        unknown_fields_notice,
+        actionable_error, copy_button, data_notice, metrics, passive_actionable_error,
+        schema_table, unknown_fields_notice,
     },
     i18n::{Language, language_from_request},
     pb::{
@@ -138,6 +138,7 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
                             (language.text("清空", "Clear"))
                         </button>
                         <button
+                            id="schema-apply"
                             class="btn btn-sm btn-primary"
                             @click=$(|_e| {
                                 apply_status.set("pending".to_owned());
@@ -159,6 +160,7 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
                             aria-invalid=(if schema_error.is_empty() { "false" } else { "true" })
                             aria-describedby="schema-src-hint schema-apply-result"
                             aria-errormessage="schema-apply-result"
+                            data-submit-target="schema-apply"
                             :value=$(proto.get())
                             @input=$(|e: Event| proto.set(e.target.value))
                         ></textarea>
@@ -242,6 +244,7 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
                                 aria-invalid="false"
                                 aria-describedby="schema-payload-hint schema-decode-result"
                                 aria-errormessage="schema-decode-result"
+                                data-submit-target="schema-decode-submit"
                                 :value=$(payload.get())
                                 @input=$(|e: Event| payload.set(e.target.value))
                             ></textarea>
@@ -249,6 +252,7 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
                         </div>
 
                         <button
+                            id="schema-decode-submit"
                             class="btn btn-primary"
                             aria-controls="schema-decode-result"
                             @click=$(|_e| {
@@ -302,6 +306,7 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
                                 aria-invalid="false"
                                 aria-describedby="schema-json-hint schema-encode-result"
                                 aria-errormessage="schema-encode-result"
+                                data-submit-target="schema-encode-submit"
                                 :value=$(json.get())
                                 @input=$(|e: Event| json.set(e.target.value))
                             ></textarea>
@@ -309,6 +314,7 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
                         </div>
 
                         <button
+                            id="schema-encode-submit"
                             class="btn btn-primary"
                             aria-controls="schema-encode-result"
                             @click=$(|_e| {
@@ -448,8 +454,16 @@ async fn decode_result(
                 }
                 schema_table(rows: rows, language: language)
                 <div class="sect">
-                    <p class="sect-label">"JSON"</p>
-                    <pre class="json">(json)</pre>
+                    <div class="output-head">
+                        <p class="sect-label">"JSON"</p>
+                        copy_button(
+                            target: "schema-decode-json",
+                            chinese_label: "复制",
+                            english_label: "Copy",
+                            language: language,
+                        )
+                    </div>
+                    <pre id="schema-decode-json" class="json">(json)</pre>
                 </div>
             },
         }
@@ -539,12 +553,28 @@ async fn encode_result(
                     <div class="banner banner-info">(limit.message(language))</div>
                 }
                 <div class="sect">
-                    <p class="sect-label">"hex"</p>
-                    <pre class="dump">(hex)</pre>
+                    <div class="output-head">
+                        <p class="sect-label">"hex"</p>
+                        copy_button(
+                            target: "schema-encode-hex",
+                            chinese_label: "复制",
+                            english_label: "Copy",
+                            language: language,
+                        )
+                    </div>
+                    <pre id="schema-encode-hex" class="dump">(hex)</pre>
                 </div>
                 <div class="sect">
-                    <p class="sect-label">"base64"</p>
-                    <pre class="dump">(base64)</pre>
+                    <div class="output-head">
+                        <p class="sect-label">"base64"</p>
+                        copy_button(
+                            target: "schema-encode-base64",
+                            chinese_label: "复制",
+                            english_label: "Copy",
+                            language: language,
+                        )
+                    </div>
+                    <pre id="schema-encode-base64" class="dump">(base64)</pre>
                 </div>
                 <div class="sect">
                     <p class="sect-label">(language.text("字段结构", "Field structure"))</p>

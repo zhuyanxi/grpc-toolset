@@ -370,6 +370,20 @@ a:hover { text-decoration: underline; }
 .submit-feedback-pending { color: var(--warn); }
 .result-jump { font-family: var(--mono); font-size: 11px; }
 
+.output-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.output-head .sect-label { margin-bottom: 0; }
+.copy-control { display: inline-flex; align-items: center; gap: 8px; }
+.copy-btn { white-space: nowrap; }
+.copy-status { min-width: 0; color: var(--fg-dim); font-size: 11px; }
+.copy-status-ok { color: var(--ok); }
+.copy-status-error { color: var(--err); }
+
 .result-state {
   margin-bottom: 10px;
   color: var(--ok);

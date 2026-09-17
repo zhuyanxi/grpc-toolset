@@ -27,6 +27,33 @@ pub async fn metrics(items: Vec<(String, String)>) -> Result<impl View> {
 }
 
 #[component]
+pub async fn copy_button(
+    target: &str,
+    chinese_label: &'static str,
+    english_label: &'static str,
+    language: Language,
+) -> Result<impl View> {
+    let status_id = format!("{target}-copy-status");
+
+    Ok(view! {
+        <span class="copy-control">
+            <button
+                class="btn btn-sm copy-btn"
+                type="button"
+                data-copy-target=(target)
+                data-copy-status=(status_id.clone())
+                data-copy-success=(language.text("已复制", "Copied"))
+                data-copy-failure=(language.text("复制失败", "Copy failed"))
+                data-copy-empty=(language.text("没有可复制内容", "Nothing to copy"))
+            >
+                (language.text(chinese_label, english_label))
+            </button>
+            <span id=(status_id) class="copy-status" role="status" aria-live="polite"></span>
+        </span>
+    })
+}
+
+#[component]
 pub async fn actionable_error(detail: String, language: Language) -> Result<impl View> {
     let error = ActionableError::from_detail(detail);
 

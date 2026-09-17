@@ -21,6 +21,72 @@ const NAV: [(&str, &str, &str); 3] = [
 
 const FOOTER_NOTE_ZH: &str = "无 schema 解析基于线格式启发式推断，结果仅供参考；有 schema 路径由 protox + prost-reflect 动态编译，无需 protoc。";
 const FOOTER_NOTE_EN: &str = "Schema-free parsing uses wire-format heuristics; results are for reference. Schema mode uses protox + prost-reflect dynamic compilation without protoc.";
+const INTERACTION_SCRIPT: &str = r#"
+(() => {
+    const setStatus = (button, message, success) => {
+        const statusId = button.getAttribute('data-copy-status');
+        const status = statusId ? document.getElementById(statusId) : null;
+        if (!status) return;
+        status.textContent = message;
+        status.classList.toggle('copy-status-ok', success);
+        status.classList.toggle('copy-status-error', !success);
+    };
+
+    const fallbackCopy = (value) => {
+        const area = document.createElement('textarea');
+        area.value = value;
+        area.setAttribute('readonly', '');
+        area.style.position = 'fixed';
+        area.style.opacity = '0';
+        document.body.appendChild(area);
+        area.select();
+        let copied = false;
+        try { copied = document.execCommand('copy'); } finally { area.remove(); }
+        return copied;
+    };
+
+    const copyValue = async (button) => {
+        const targetId = button.getAttribute('data-copy-target');
+        const target = targetId ? document.getElementById(targetId) : null;
+        const value = target ? target.textContent || '' : '';
+        const empty = button.getAttribute('data-copy-empty') || 'Nothing to copy';
+        if (!value.trim()) {
+            setStatus(button, empty, false);
+            return;
+        }
+
+        try {
+            if (navigator.clipboard && window.isSecureContext) {
+                await navigator.clipboard.writeText(value);
+            } else if (!fallbackCopy(value)) {
+                throw new Error('Clipboard unavailable');
+            }
+            setStatus(button, button.getAttribute('data-copy-success') || 'Copied', true);
+        } catch (_) {
+            setStatus(button, button.getAttribute('data-copy-failure') || 'Copy failed', false);
+        }
+    };
+
+    document.addEventListener('click', (event) => {
+        const target = event.target instanceof Element ? event.target : null;
+        const button = target ? target.closest('[data-copy-target]') : null;
+        if (!button) return;
+        event.preventDefault();
+        void copyValue(button);
+    });
+
+    document.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' || (!event.metaKey && !event.ctrlKey)) return;
+        const target = event.target instanceof Element ? event.target : null;
+        if (!target || !target.matches('textarea, input')) return;
+        const submitId = target.getAttribute('data-submit-target');
+        const submit = submitId ? document.getElementById(submitId) : null;
+        if (!submit) return;
+        event.preventDefault();
+        submit.click();
+    });
+})();
+"#;
 
 /// 根布局：所有页面共享的文档骨架与导航。
 #[layout("/")]
@@ -124,6 +190,7 @@ async fn root(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
                 <main class="shell">(slot)</main>
 
                 site_footer(language: language, icp_number: icp_number)
+                <script>(topcoat::view::Unescaped::new_unchecked(INTERACTION_SCRIPT))</script>
             </body>
         </html>
     })
