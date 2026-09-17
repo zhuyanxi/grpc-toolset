@@ -50,6 +50,18 @@ The resulting `target/release/grpc-toolset` binary can be deployed on its own.
 
 To change the port: `HOST=0.0.0.0 PORT=8080 topcoat dev`
 
+### Browser regression tests
+
+The GTS-301 Playwright suite starts `cargo run` on `http://127.0.0.1:1234` and uses synthetic payloads and schemas only:
+
+```sh
+npm install
+npx playwright install chromium
+npm run test:e2e
+```
+
+The suite covers the wire and Schema workflows, localized navigation, live-region and form-error semantics, copy and keyboard submission, mobile field details, and page overflow at 1440 px, 1018 px, and 390 px. Failure screenshots and traces are written under `target/playwright`, which is ignored by Git.
+
 ### Data processing and self-hosting
 
 Submitted payloads, `.proto` source, and JSON are sent to the server for processing when an action is submitted. The application has no accounts, history, or server-side file storage, but deployment infrastructure can still capture request bodies unless it is configured not to. Do not submit secrets, PII, customer data, or unsanitized production traffic. See the in-app [data processing guide](/privacy?lang=en) and the [logging checklist](docs/DATA_HANDLING.md).

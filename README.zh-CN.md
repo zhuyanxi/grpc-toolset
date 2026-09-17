@@ -50,6 +50,18 @@ cargo build --release
 
 切换端口：`HOST=0.0.0.0 PORT=8080 topcoat dev`
 
+### 浏览器回归测试
+
+GTS-301 的 Playwright 测试会自动在 `http://127.0.0.1:1234` 启动 `cargo run`，只使用合成载荷和 Schema：
+
+```sh
+npm install
+npx playwright install chromium
+npm run test:e2e
+```
+
+测试覆盖 wire 与 Schema 主流程、双语导航、live region 与表单错误语义、复制和键盘提交、手机字段详情，以及 1440 px、1018 px、390 px 下的页面溢出检查。失败截图和 trace 写入已被 Git 忽略的 `target/playwright`。
+
 ### 数据处理与自托管
 
 点击提交操作后，载荷、`.proto` 源码和 JSON 会发送到服务端处理。应用没有账号、历史记录或服务端文件存储，但如果部署环境没有关闭请求正文采集，反向代理等基础设施仍可能记录正文。请勿提交密钥、PII、客户数据或未脱敏生产流量。请阅读站内[数据处理说明](/privacy?lang=zh)和[日志检查清单](docs/DATA_HANDLING.md)。
