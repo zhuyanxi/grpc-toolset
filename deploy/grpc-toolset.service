@@ -1,0 +1,44 @@
+[Unit]
+Description=gRPC Toolset web service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=grpc-toolset
+Group=grpc-toolset
+WorkingDirectory=/opt/grpc-toolset
+ExecStart=/opt/grpc-toolset/grpc-toolset
+
+Environment=HOST=127.0.0.1
+Environment=PORT=1234
+Environment=GRPC_TOOLSET_PUBLIC_URL=https://grpc.axiom-x.com.cn
+# Environment=GRPC_TOOLSET_ICP_NUMBER=replace-with-real-number
+Environment=RUST_LOG=warn
+
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=15s
+KillSignal=SIGTERM
+UMask=027
+
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectHome=true
+ProtectSystem=strict
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictRealtime=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+
+MemoryMax=512M
+TasksMax=128
+LimitNOFILE=4096
+
+[Install]
+WantedBy=multi-user.target

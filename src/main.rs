@@ -4,6 +4,7 @@
 
 mod components;
 mod errors;
+mod favicon;
 mod i18n;
 mod layout;
 mod pages;

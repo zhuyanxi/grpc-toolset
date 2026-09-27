@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">gRPC Toolset</title>
+  <rect width="64" height="64" rx="14" fill="#0a0d13"/>
+  <rect x="8" y="8" width="48" height="48" rx="12" fill="#10151f" stroke="#1d2431" stroke-width="2"/>
+  <path d="M16 19.5h32c1.38 0 2.5 1.12 2.5 2.5v20c0 1.38-1.12 2.5-2.5 2.5H16c-1.38 0-2.5-1.12-2.5-2.5V22c0-1.38 1.12-2.5 2.5-2.5Z" fill="#070a0f" stroke="#4cc2ff" stroke-width="3"/>
+  <path d="M25 20v24" stroke="#a78bfa" stroke-width="3"/>
+  <path d="M19 26h2M19 32h2M19 38h2" stroke="#4cc2ff" stroke-width="3" stroke-linecap="round"/>
+  <path d="M31 27h13M31 32h8M31 37h13" stroke="#d9dee7" stroke-width="3" stroke-linecap="round"/>
+</svg>

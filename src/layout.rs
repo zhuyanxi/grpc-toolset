@@ -110,8 +110,10 @@ async fn root(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
                 <meta charset="utf-8">
                 <meta name="viewport" content="width=device-width, initial-scale=1">
                 <meta name="color-scheme" content="dark">
+                <meta name="theme-color" content="#0a0d13">
                 <title>(meta.title(language))</title>
                 <meta name="description" content=(meta.description(language))>
+                <link rel="icon" href="/favicon.svg" type="image/svg+xml">
                 <meta name="robots" content="index,follow">
                 <meta property="og:type" content="website">
                 <meta property="og:site_name" content="gRPC Toolset">
