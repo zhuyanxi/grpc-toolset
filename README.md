@@ -141,8 +141,7 @@ src/
 
 ## Implementation notes
 
-- **The dependency is pinned to Topcoat commit `4c007a2`.** The `0.7.0` runtime on crates.io uses a different API
-  (`signal x = 0.0;` statements inside `view!`) and is incompatible with the main branch's `signal(cx, ...)` syntax.
+- **The dependency is pinned to the Topcoat `0.9.0` release on crates.io.**
 - **Schema compilation stays in memory:** a custom `FileResolver` provides the pasted source directly, while `google/protobuf/*`
   is handled by the built-in `GoogleFileResolver`, so pasted schemas can import standard types freely.
 - **Interaction follows the "page-owned signals -> shard arguments" pattern.** Only the result panel is re-rendered on the server,

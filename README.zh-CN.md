@@ -141,8 +141,7 @@ src/
 
 ## 实现要点
 
-- **依赖锁定在 Topcoat 主干 commit `4c007a2`。** crates.io 上的 `0.7.0` 运行时是另一套 API
-  （`view!` 里的 `signal x = 0.0;` 语句），与主干的 `signal(cx, …)` 写法不兼容。
+- **依赖锁定在 crates.io 发布的 Topcoat `0.9.0`。**
 - **Schema 编译走内存，不落盘**：自定义 `FileResolver` 直接给出源码，`google/protobuf/*`
   交给内置的 `GoogleFileResolver`，因此粘贴的 schema 可以随意 import 标准类型。
 - **交互采用「页面持有 signals → 作为参数传给 shard」的写法**。这样只有结果面板在服务端重渲染，
