@@ -80,9 +80,6 @@ enum Phase {
 async fn schema_page(cx: &Cx) -> Result<impl View> {
     let language = language_from_request(cx);
     let language_code = signal(cx, || language.code().to_owned());
-    let apply_status = signal(cx, || "idle".to_owned());
-    let decode_status = signal(cx, || "idle".to_owned());
-    let encode_status = signal(cx, || "idle".to_owned());
     let proto = signal(cx, || SAMPLE_PROTO.to_owned());
     let applied = signal(cx, || SAMPLE_PROTO.to_owned());
     let message = signal(cx, || SAMPLE_MESSAGE.to_owned());
@@ -141,7 +138,6 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
                             id="schema-apply"
                             class="btn btn-sm btn-primary"
                             @click=$(|_e| {
-                                apply_status.set("pending".to_owned());
                                 applied.set(proto.get());
                             })
                         >
@@ -168,13 +164,6 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
                             "改动后点击「应用 Schema」编译；标准库 google/protobuf/* 可直接 import",
                             "Click “Apply schema” after editing; google/protobuf/* standard imports are available"
                         ))</span>
-                    </div>
-
-                    <div class="submit-feedback" role="status" aria-live="polite">
-                        if apply_status.get() == "pending" {
-                            <span class="submit-feedback-pending">(language.text("正在应用 Schema…", "Applying schema…"))</span>
-                            <a class="result-jump" href="#schema-apply-result">(language.text("查看编译结果 →", "View compile result →"))</a>
-                        }
                     </div>
 
                     <div id="schema-apply-result" class="result-region" aria-live="polite" aria-atomic="true">
@@ -256,24 +245,11 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
                             class="btn btn-primary"
                             aria-controls="schema-decode-result"
                             @click=$(|_e| {
-                                let next = payload.get();
-                                decode_status.set(if next.trim().is_empty() {
-                                    "idle".to_owned()
-                                } else {
-                                    "pending".to_owned()
-                                });
-                                payload_committed.set(next);
+                                payload_committed.set(payload.get());
                             })
                         >
                             (language.text("反序列化", "Deserialize"))
                         </button>
-                        <div class="submit-feedback" role="status" aria-live="polite">
-                            if decode_status.get() == "pending" {
-                                <span class="submit-feedback-pending">(language.text("正在反序列化…", "Deserializing…"))</span>
-                                <a class="result-jump" href="#schema-decode-result">(language.text("查看反序列化结果 →", "View deserialization result →"))</a>
-                            }
-                        </div>
-
                         <div id="schema-decode-result" class="sect result-region" aria-live="polite" aria-atomic="true">
                             decode_result(
                                 language: $(language_code.get()),
@@ -318,24 +294,11 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
                             class="btn btn-primary"
                             aria-controls="schema-encode-result"
                             @click=$(|_e| {
-                                let next = json.get();
-                                encode_status.set(if next.trim().is_empty() {
-                                    "idle".to_owned()
-                                } else {
-                                    "pending".to_owned()
-                                });
-                                json_committed.set(next);
+                                json_committed.set(json.get());
                             })
                         >
                             (language.text("序列化", "Serialize"))
                         </button>
-                        <div class="submit-feedback" role="status" aria-live="polite">
-                            if encode_status.get() == "pending" {
-                                <span class="submit-feedback-pending">(language.text("正在序列化…", "Serializing…"))</span>
-                                <a class="result-jump" href="#schema-encode-result">(language.text("查看序列化结果 →", "View serialization result →"))</a>
-                            }
-                        </div>
-
                         <div id="schema-encode-result" class="sect result-region" aria-live="polite" aria-atomic="true">
                             encode_result(
                                 language: $(language_code.get()),

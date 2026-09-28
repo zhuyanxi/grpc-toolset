@@ -60,10 +60,12 @@ test.describe('GTS-301 core browser regressions', () => {
     await page.locator('#wire-input').fill('zz');
     await page.getByRole('button', { name: 'Decode payload' }).click();
     await expect(page.locator('#wire-result-content [role="alert"]')).toBeVisible();
+    await expect(page.getByText('Submitting…')).toHaveCount(0);
 
     await page.locator('#wire-input').fill('0a 05 68 65 6c 6c 6f');
     await submitWithShortcut(page.locator('#wire-input'));
     await expect(page.locator('#wire-result-content .result-state')).toContainText('Decode complete');
+    await expect(page.getByText('Submitting…')).toHaveCount(0);
 
     const base64 = page.locator('#wire-base64');
     await page.locator('[data-copy-target="wire-base64"]').click();
@@ -84,6 +86,12 @@ test.describe('GTS-301 core browser regressions', () => {
     await page.locator('#wire-input').press('Enter');
     await expect(page.locator('#wire-input')).toHaveValue(/\n/);
     await expect(page.locator('#wire-result-content .result-state')).toHaveText(resultState);
+
+    await page.goto('/wire?lang=zh&example=1');
+    await page.locator('#wire-input').fill('0a 05 68 65 6c 6c 6f');
+    await page.getByRole('button', { name: '解析载荷' }).click();
+    await expect(page.locator('#wire-result-content .result-state')).toContainText('解析完成');
+    await expect(page.getByText('正在提交…')).toHaveCount(0);
   });
 
   test('covers schema apply, decode, encode, ARIA errors, and copy outputs', async ({
@@ -116,12 +124,14 @@ test.describe('GTS-301 core browser regressions', () => {
     await submitWithShortcut(page.locator('#schema-payload'));
     await expect(page.locator('#schema-decode-result .result-state')).toContainText('Deserialization complete');
     await expect(page.locator('#schema-decode-json')).toContainText('hello');
+    await expect(page.getByText('Deserializing…')).toHaveCount(0);
 
     await page.locator('#schema-json').fill('{"message":"encoded"}');
     await submitWithShortcut(page.locator('#schema-json'));
     await expect(page.locator('#schema-encode-result .result-state')).toContainText('Serialization complete');
     await expect(page.locator('#schema-encode-hex')).not.toBeEmpty();
     await expect(page.locator('#schema-encode-base64')).not.toBeEmpty();
+    await expect(page.getByText('Serializing…')).toHaveCount(0);
 
     await page.locator('[data-copy-target="schema-decode-json"]').click();
     await expect(page.locator('#schema-decode-json-copy-status')).toHaveText('Copied');
@@ -131,6 +141,15 @@ test.describe('GTS-301 core browser regressions', () => {
     for (const width of VIEWPORTS) {
       await expectNoHorizontalOverflow(page, width);
     }
+
+    await page.goto('/schema?lang=zh');
+    await page.getByRole('button', { name: '反序列化' }).click();
+    await expect(page.locator('#schema-decode-result .result-state')).toContainText('反序列化完成');
+    await expect(page.getByText('正在反序列化…')).toHaveCount(0);
+
+    await page.getByRole('button', { name: '序列化', exact: true }).click();
+    await expect(page.locator('#schema-encode-result .result-state')).toContainText('序列化完成');
+    await expect(page.getByText('正在序列化…')).toHaveCount(0);
   });
 
   test('preserves field access across mobile and desktop result views', async ({ page }) => {
