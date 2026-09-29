@@ -1,4 +1,4 @@
-//! Schema 编解码页：粘贴 .proto 源码，双向转换字节与 JSON。
+//! Schema 编解码页：在临时的多文件 .proto 工作区中双向转换字节与 JSON。
 //!
 //! 页面持有全部输入状态，并把「已应用的 schema / 目标消息 / 已提交的载荷」
 //! 作为参数传给两个 `#[shard]`，反序列化与序列化各自独立重渲染。
@@ -56,6 +56,7 @@ message HelloReply {
 
 const SAMPLE_MESSAGE: &str = "helloworld.HelloReply";
 const SAMPLE_PAYLOAD: &str = "0a 02 68 69 10 80 e2 cf aa 06";
+const SAMPLE_FILE_NAME: &str = "schema.proto";
 const SAMPLE_JSON: &str = r#"{
   "message": "hi",
   "ts": 1700000000,
@@ -69,6 +70,14 @@ const SAMPLE_JSON: &str = r#"{
   ]
 }"#;
 
+fn schema_sources(files: [(String, String); 4]) -> Vec<pbs::SchemaSource> {
+    files
+        .into_iter()
+        .filter(|(name, source)| !name.is_empty() || !source.is_empty())
+        .map(|(name, source)| pbs::SchemaSource::new(name, source))
+        .collect()
+}
+
 /// 决定每个工作区渲染哪一个状态。
 enum Phase {
     Idle,
@@ -80,8 +89,23 @@ enum Phase {
 async fn schema_page(cx: &Cx) -> Result<impl View> {
     let language = language_from_request(cx);
     let language_code = signal(cx, || language.code().to_owned());
+    let entry_file = signal(cx, || SAMPLE_FILE_NAME.to_owned());
     let proto = signal(cx, || SAMPLE_PROTO.to_owned());
+    let applied_entry_file = signal(cx, || SAMPLE_FILE_NAME.to_owned());
     let applied = signal(cx, || SAMPLE_PROTO.to_owned());
+    let file_count = signal(cx, || 1usize);
+    let import_2_name = signal(cx, || String::new());
+    let import_2_source = signal(cx, || String::new());
+    let import_3_name = signal(cx, || String::new());
+    let import_3_source = signal(cx, || String::new());
+    let import_4_name = signal(cx, || String::new());
+    let import_4_source = signal(cx, || String::new());
+    let applied_import_2_name = signal(cx, || String::new());
+    let applied_import_2_source = signal(cx, || String::new());
+    let applied_import_3_name = signal(cx, || String::new());
+    let applied_import_3_source = signal(cx, || String::new());
+    let applied_import_4_name = signal(cx, || String::new());
+    let applied_import_4_source = signal(cx, || String::new());
     let message = signal(cx, || SAMPLE_MESSAGE.to_owned());
 
     let payload = signal(cx, || SAMPLE_PAYLOAD.to_owned());
@@ -93,11 +117,17 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
 
     // 服务端读取「已应用」的源码：点击「应用 Schema」时整页重渲染，
     // 从而刷新编译结果与消息列表。
-    let applied_text = applied.get();
+    let applied_entry_file_text = applied_entry_file.get();
+    let applied_sources = schema_sources([
+        (applied_entry_file_text.clone(), applied.get()),
+        (applied_import_2_name.get(), applied_import_2_source.get()),
+        (applied_import_3_name.get(), applied_import_3_source.get()),
+        (applied_import_4_name.get(), applied_import_4_source.get()),
+    ]);
     let mut compile_budget = ResourceBudget::configured();
-    let (schema_error, messages) = match pbs::compile_with_budget(
-        &applied_text,
-        "schema.proto",
+    let (schema_error, messages) = match pbs::compile_sources_with_budget(
+        &applied_sources,
+        &applied_entry_file_text,
         language,
         &mut compile_budget,
     ) {
@@ -116,8 +146,8 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
             <h1 class="page-title">(language.text("有 Schema 的序列化与反序列化", "Schema serialization and deserialization"))</h1>
             <p class="page-sub">
                 (language.text(
-                    "粘贴 .proto 源码，工具在内存中编译（无需 protoc），再用反射完成双向转换：字节 → 结构化字段 → JSON，以及 JSON → 字节。字段名、枚举名、嵌套消息、repeated 与 map 都按 schema 还原。",
-                    "Paste .proto source, compile it in memory (no protoc required), and convert in both directions: bytes → structured fields → JSON and JSON → bytes. Field names, enum names, nested messages, repeated fields, and maps follow the schema."
+                    "添加最多 4 个 .proto 文件并解析工作区内的相对 import；工具只在内存中编译（无需 protoc），再用反射完成 protobuf 与 JSON 的双向转换。",
+                    "Add up to 4 .proto files and resolve relative imports within the workspace. Schemas compile in memory (no protoc required) and support reflection-based protobuf/JSON conversion."
                 ))
             </p>
         </div>
@@ -128,17 +158,53 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
                     <h2 class="panel-title">(language.text("Schema 定义", "Schema definition"))</h2>
                     <span class="panel-tag">"proto"</span>
                     <div class="panel-actions">
-                        <button class="btn btn-sm" @click=$(|_e| proto.set(SAMPLE_PROTO.to_owned()))>
+                        <button class="btn btn-sm" @click=$(|_e| {
+                            entry_file.set(SAMPLE_FILE_NAME.to_owned());
+                            proto.set(SAMPLE_PROTO.to_owned());
+                            file_count.set(1);
+                            import_2_name.set("".to_owned());
+                            import_2_source.set("".to_owned());
+                            import_3_name.set("".to_owned());
+                            import_3_source.set("".to_owned());
+                            import_4_name.set("".to_owned());
+                            import_4_source.set("".to_owned());
+                        })>
                             (language.text("重置为示例", "Reset example"))
                         </button>
-                        <button class="btn btn-sm" @click=$(|_e| proto.set("".to_owned()))>
+                        <button class="btn btn-sm" @click=$(|_e| {
+                            proto.set("".to_owned());
+                            file_count.set(1);
+                            import_2_name.set("".to_owned());
+                            import_2_source.set("".to_owned());
+                            import_3_name.set("".to_owned());
+                            import_3_source.set("".to_owned());
+                            import_4_name.set("".to_owned());
+                            import_4_source.set("".to_owned());
+                        })>
                             (language.text("清空", "Clear"))
                         </button>
+                        if file_count.get() < 4 {
+                            <button
+                                id="schema-add-file"
+                                class="btn btn-sm"
+                                type="button"
+                                @click=$(|_e| file_count.set(file_count.get() + 1))
+                            >
+                                (language.text("添加文件", "Add file"))
+                            </button>
+                        }
                         <button
                             id="schema-apply"
                             class="btn btn-sm btn-primary"
                             @click=$(|_e| {
+                                applied_entry_file.set(entry_file.get());
                                 applied.set(proto.get());
+                                applied_import_2_name.set(import_2_name.get());
+                                applied_import_2_source.set(import_2_source.get());
+                                applied_import_3_name.set(import_3_name.get());
+                                applied_import_3_source.set(import_3_source.get());
+                                applied_import_4_name.set(import_4_name.get());
+                                applied_import_4_source.set(import_4_source.get());
                             })
                         >
                             (language.text("应用 Schema", "Apply schema"))
@@ -147,6 +213,20 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
                 </div>
                 <div class="panel-body">
                     data_notice(language: language)
+                    <div class="field">
+                        <label class="label" for="schema-entry-file">(language.text("入口文件名", "Entry file name"))</label>
+                        <input
+                            id="schema-entry-file"
+                            class="input"
+                            spellcheck="false"
+                            aria-invalid=(if schema_error.is_empty() { "false" } else { "true" })
+                            aria-describedby="schema-apply-result"
+                            aria-errormessage="schema-apply-result"
+                            data-submit-target="schema-apply"
+                            :value=$(entry_file.get())
+                            @input=$(|e: Event| entry_file.set(e.target.value))
+                        >
+                    </div>
                     <div class="field">
                         <label class="label" for="schema-src">(language.text(".proto 源码", ".proto source"))</label>
                         <textarea
@@ -165,6 +245,143 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
                             "Click “Apply schema” after editing; google/protobuf/* standard imports are available"
                         ))</span>
                     </div>
+
+                    if file_count.get() >= 2 {
+                        <div class="sect schema-import-file">
+                            <div class="output-head">
+                                <p class="sect-label">(language.text("导入文件 2", "Import file 2"))</p>
+                                if file_count.get() == 2 {
+                                    <button id="schema-remove-file-2" class="btn btn-sm" type="button" @click=$(|_e| {
+                                        import_2_name.set("".to_owned());
+                                        import_2_source.set("".to_owned());
+                                        file_count.set(1);
+                                    })>
+                                        (language.text("移除", "Remove"))
+                                    </button>
+                                }
+                            </div>
+                            <div class="field">
+                                <label class="label" for="schema-file-2-name">(language.text("相对文件名", "Relative file name"))</label>
+                                <input
+                                    id="schema-file-2-name"
+                                    class="input"
+                                    spellcheck="false"
+                                    aria-invalid=(if schema_error.is_empty() { "false" } else { "true" })
+                                    aria-describedby="schema-apply-result"
+                                    aria-errormessage="schema-apply-result"
+                                    data-submit-target="schema-apply"
+                                    :value=$(import_2_name.get())
+                                    @input=$(|e: Event| import_2_name.set(e.target.value))
+                                >
+                            </div>
+                            <div class="field">
+                                <label class="label" for="schema-file-2-source">".proto"</label>
+                                <textarea
+                                    id="schema-file-2-source"
+                                    class="textarea proto"
+                                    spellcheck="false"
+                                    aria-invalid=(if schema_error.is_empty() { "false" } else { "true" })
+                                    aria-describedby="schema-apply-result"
+                                    aria-errormessage="schema-apply-result"
+                                    data-submit-target="schema-apply"
+                                    :value=$(import_2_source.get())
+                                    @input=$(|e: Event| import_2_source.set(e.target.value))
+                                ></textarea>
+                            </div>
+                        </div>
+                    }
+
+                    if file_count.get() >= 3 {
+                        <div class="sect schema-import-file">
+                            <div class="output-head">
+                                <p class="sect-label">(language.text("导入文件 3", "Import file 3"))</p>
+                                if file_count.get() == 3 {
+                                    <button id="schema-remove-file-3" class="btn btn-sm" type="button" @click=$(|_e| {
+                                        import_3_name.set("".to_owned());
+                                        import_3_source.set("".to_owned());
+                                        file_count.set(2);
+                                    })>
+                                        (language.text("移除", "Remove"))
+                                    </button>
+                                }
+                            </div>
+                            <div class="field">
+                                <label class="label" for="schema-file-3-name">(language.text("相对文件名", "Relative file name"))</label>
+                                <input
+                                    id="schema-file-3-name"
+                                    class="input"
+                                    spellcheck="false"
+                                    aria-invalid=(if schema_error.is_empty() { "false" } else { "true" })
+                                    aria-describedby="schema-apply-result"
+                                    aria-errormessage="schema-apply-result"
+                                    data-submit-target="schema-apply"
+                                    :value=$(import_3_name.get())
+                                    @input=$(|e: Event| import_3_name.set(e.target.value))
+                                >
+                            </div>
+                            <div class="field">
+                                <label class="label" for="schema-file-3-source">".proto"</label>
+                                <textarea
+                                    id="schema-file-3-source"
+                                    class="textarea proto"
+                                    spellcheck="false"
+                                    aria-invalid=(if schema_error.is_empty() { "false" } else { "true" })
+                                    aria-describedby="schema-apply-result"
+                                    aria-errormessage="schema-apply-result"
+                                    data-submit-target="schema-apply"
+                                    :value=$(import_3_source.get())
+                                    @input=$(|e: Event| import_3_source.set(e.target.value))
+                                ></textarea>
+                            </div>
+                        </div>
+                    }
+
+                    if file_count.get() >= 4 {
+                        <div class="sect schema-import-file">
+                            <div class="output-head">
+                                <p class="sect-label">(language.text("导入文件 4", "Import file 4"))</p>
+                                <button id="schema-remove-file-4" class="btn btn-sm" type="button" @click=$(|_e| {
+                                    import_4_name.set("".to_owned());
+                                    import_4_source.set("".to_owned());
+                                    file_count.set(3);
+                                })>
+                                    (language.text("移除", "Remove"))
+                                </button>
+                            </div>
+                            <div class="field">
+                                <label class="label" for="schema-file-4-name">(language.text("相对文件名", "Relative file name"))</label>
+                                <input
+                                    id="schema-file-4-name"
+                                    class="input"
+                                    spellcheck="false"
+                                    aria-invalid=(if schema_error.is_empty() { "false" } else { "true" })
+                                    aria-describedby="schema-apply-result"
+                                    aria-errormessage="schema-apply-result"
+                                    data-submit-target="schema-apply"
+                                    :value=$(import_4_name.get())
+                                    @input=$(|e: Event| import_4_name.set(e.target.value))
+                                >
+                            </div>
+                            <div class="field">
+                                <label class="label" for="schema-file-4-source">".proto"</label>
+                                <textarea
+                                    id="schema-file-4-source"
+                                    class="textarea proto"
+                                    spellcheck="false"
+                                    aria-invalid=(if schema_error.is_empty() { "false" } else { "true" })
+                                    aria-describedby="schema-apply-result"
+                                    aria-errormessage="schema-apply-result"
+                                    data-submit-target="schema-apply"
+                                    :value=$(import_4_source.get())
+                                    @input=$(|e: Event| import_4_source.set(e.target.value))
+                                ></textarea>
+                            </div>
+                        </div>
+                    }
+                    <p class="hint">(language.text(
+                        "最多 4 个文件；只接受规范相对 .proto 路径，import 仅查找工作区文件和 google/protobuf 标准库。",
+                        "Up to 4 files. Only normalized relative .proto paths are accepted; imports resolve only within this workspace or google/protobuf."
+                    ))</p>
 
                     <div id="schema-apply-result" class="result-region" aria-live="polite" aria-atomic="true">
                         if !schema_error.is_empty() {
@@ -253,7 +470,14 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
                         <div id="schema-decode-result" class="sect result-region" aria-live="polite" aria-atomic="true">
                             decode_result(
                                 language: $(language_code.get()),
-                                proto: $(applied.get()),
+                                entry_file: $(applied_entry_file.get()),
+                                entry_source: $(applied.get()),
+                                import_2_name: $(applied_import_2_name.get()),
+                                import_2_source: $(applied_import_2_source.get()),
+                                import_3_name: $(applied_import_3_name.get()),
+                                import_3_source: $(applied_import_3_source.get()),
+                                import_4_name: $(applied_import_4_name.get()),
+                                import_4_source: $(applied_import_4_source.get()),
                                 message: $(message.get()),
                                 payload: $(payload_committed.get()),
                                 encoding: $(encoding.get()),
@@ -302,7 +526,14 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
                         <div id="schema-encode-result" class="sect result-region" aria-live="polite" aria-atomic="true">
                             encode_result(
                                 language: $(language_code.get()),
-                                proto: $(applied.get()),
+                                entry_file: $(applied_entry_file.get()),
+                                entry_source: $(applied.get()),
+                                import_2_name: $(applied_import_2_name.get()),
+                                import_2_source: $(applied_import_2_source.get()),
+                                import_3_name: $(applied_import_3_name.get()),
+                                import_3_source: $(applied_import_3_source.get()),
+                                import_4_name: $(applied_import_4_name.get()),
+                                import_4_source: $(applied_import_4_source.get()),
                                 message: $(message.get()),
                                 json: $(json_committed.get()),
                             )
@@ -317,7 +548,14 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
 #[shard]
 async fn decode_result(
     language: String,
-    proto: String,
+    entry_file: String,
+    entry_source: String,
+    import_2_name: String,
+    import_2_source: String,
+    import_3_name: String,
+    import_3_source: String,
+    import_4_name: String,
+    import_4_source: String,
     message: String,
     payload: String,
     encoding: String,
@@ -343,7 +581,14 @@ async fn decode_result(
             .to_owned();
 
         let mut budget = ResourceBudget::configured();
-        if let Ok(schema) = pbs::compile_with_budget(&proto, "schema.proto", language, &mut budget)
+        let sources = schema_sources([
+            (entry_file.clone(), entry_source),
+            (import_2_name, import_2_source),
+            (import_3_name, import_3_source),
+            (import_4_name, import_4_source),
+        ]);
+        if let Ok(schema) =
+            pbs::compile_sources_with_budget(&sources, &entry_file, language, &mut budget)
         {
             match codec::decode_with_budget(
                 &payload,
@@ -488,7 +733,14 @@ async fn decode_result(
 #[shard]
 async fn encode_result(
     language: String,
-    proto: String,
+    entry_file: String,
+    entry_source: String,
+    import_2_name: String,
+    import_2_source: String,
+    import_3_name: String,
+    import_3_source: String,
+    import_4_name: String,
+    import_4_source: String,
     message: String,
     json: String,
 ) -> Result<impl View> {
@@ -515,7 +767,14 @@ async fn encode_result(
             .to_owned();
 
         let mut budget = ResourceBudget::configured();
-        if let Ok(schema) = pbs::compile_with_budget(&proto, "schema.proto", language, &mut budget)
+        let sources = schema_sources([
+            (entry_file.clone(), entry_source),
+            (import_2_name, import_2_source),
+            (import_3_name, import_3_source),
+            (import_4_name, import_4_source),
+        ]);
+        if let Ok(schema) =
+            pbs::compile_sources_with_budget(&sources, &entry_file, language, &mut budget)
         {
             match pbs::encode_with_budget(&schema, &message, &json, language, &mut budget) {
                 Ok(encoded) => {

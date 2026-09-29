@@ -3,7 +3,10 @@
 //! 用 [`protox`] 在内存中编译用户粘贴的 schema（无需 `protoc`），
 //! 再用 [`prost_reflect`] 的 `DynamicMessage` 做序列化与反序列化。
 
-use std::io::{self, Write};
+use std::{
+    collections::HashMap,
+    io::{self, Write},
+};
 
 use prost::Message as _;
 use prost_reflect::{DescriptorPool, DynamicMessage, Kind, ReflectMessage, Value};
@@ -21,6 +24,21 @@ use crate::{
 pub struct Schema {
     pool: DescriptorPool,
     messages: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SchemaSource {
+    pub name: String,
+    pub source: String,
+}
+
+impl SchemaSource {
+    pub fn new(name: impl Into<String>, source: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            source: source.into(),
+        }
+    }
 }
 
 impl Schema {
@@ -50,24 +68,79 @@ pub fn compile_with_budget(
     language: Language,
     budget: &mut ResourceBudget,
 ) -> Result<Schema, String> {
-    if source.trim().is_empty() {
+    compile_sources_with_budget(
+        &[SchemaSource::new(file_name, source)],
+        file_name,
+        language,
+        budget,
+    )
+}
+
+pub fn compile_sources_with_budget(
+    sources: &[SchemaSource],
+    entry_file: &str,
+    language: Language,
+    budget: &mut ResourceBudget,
+) -> Result<Schema, String> {
+    if sources.is_empty() {
         return Err(language
-            .text("请先粘贴 .proto schema", "Paste a .proto schema first")
+            .text("请至少添加一个 .proto 文件", "Add at least one .proto file")
             .to_owned());
     }
 
     budget
-        .check_schema_chars(source.chars().count())
+        .check_schema_file_count(sources.len())
         .map_err(|report| report.message(language))?;
 
+    let mut source_map = HashMap::with_capacity(sources.len());
+    let mut total_chars = 0usize;
+    for file in sources {
+        validate_file_name(&file.name, language)?;
+        let file_chars = file.source.chars().count();
+        budget
+            .check_schema_chars(file_chars)
+            .map_err(|report| report.message(language))?;
+        total_chars = total_chars.saturating_add(file_chars);
+        if source_map
+            .insert(file.name.clone(), file.source.clone())
+            .is_some()
+        {
+            return Err(format!(
+                "{} `{}`",
+                language.text("重复的 Schema 文件名", "Duplicate schema file name"),
+                file.name
+            ));
+        }
+    }
+    budget
+        .check_schema_total_chars(total_chars)
+        .map_err(|report| report.message(language))?;
+
+    if !source_map.contains_key(entry_file) {
+        return Err(format!(
+            "{} `{entry_file}`",
+            language.text("入口文件不存在", "Entry file not found")
+        ));
+    }
+    if source_map
+        .get(entry_file)
+        .is_some_and(|source| source.trim().is_empty())
+    {
+        return Err(language
+            .text(
+                "入口 .proto 文件不能为空",
+                "The entry .proto file cannot be empty",
+            )
+            .to_owned());
+    }
+
     let resolver = InMemoryResolver {
-        name: file_name.to_owned(),
-        source: source.to_owned(),
+        sources: source_map,
     };
 
     let mut compiler = Compiler::with_file_resolver(resolver);
     compiler.include_imports(true);
-    compiler.open_file(file_name).map_err(|e| e.to_string())?;
+    compiler.open_file(entry_file).map_err(|e| e.to_string())?;
 
     let pool = compiler.descriptor_pool();
     budget
@@ -83,18 +156,45 @@ pub fn compile_with_budget(
     Ok(Schema { pool, messages })
 }
 
-/// 把用户粘贴的源码当作唯一的文件，其余（如 google/protobuf/*）交给内置解析器。
+fn validate_file_name(name: &str, language: Language) -> Result<(), String> {
+    let normalized = !name.is_empty()
+        && name.ends_with(".proto")
+        && !name.starts_with('/')
+        && !name.contains('\\')
+        && !name.contains(':')
+        && !name.chars().any(char::is_whitespace)
+        && !name.chars().any(char::is_control)
+        && !name.starts_with("google/protobuf/")
+        && name
+            .split('/')
+            .all(|segment| !segment.is_empty() && segment != "." && segment != "..");
+
+    if normalized {
+        Ok(())
+    } else {
+        Err(format!(
+            "{} `{name}`",
+            language.text(
+                "Schema 文件名必须是规范的相对 .proto 路径",
+                "Schema file names must be normalized relative .proto paths"
+            )
+        ))
+    }
+}
+
+/// 用户提交的文件仅从内存映射中解析；未提交的 `google/protobuf/*` 由内置解析器提供。
 struct InMemoryResolver {
-    name: String,
-    source: String,
+    sources: HashMap<String, String>,
 }
 
 impl FileResolver for InMemoryResolver {
     fn open_file(&self, name: &str) -> Result<File, protox::Error> {
-        if name == self.name {
-            File::from_source(name, &self.source)
-        } else {
+        if let Some(source) = self.sources.get(name) {
+            File::from_source(name, source)
+        } else if name.starts_with("google/protobuf/") {
             GoogleFileResolver::new().open_file(name)
+        } else {
+            Err(protox::Error::file_not_found(name))
         }
     }
 }
@@ -656,6 +756,188 @@ message Message {
 
     fn test_schema() -> Schema {
         compile(TEST_PROTO, "limited.proto", Language::English).expect("test schema should compile")
+    }
+
+    fn source(name: &str, contents: &str) -> SchemaSource {
+        SchemaSource::new(name, contents)
+    }
+
+    #[test]
+    fn compiles_cross_file_imports_with_google_protobuf_imports() {
+        let sources = [
+            source(
+                "main.proto",
+                r#"syntax = "proto3";
+package fixture;
+import "models/child.proto";
+import "google/protobuf/timestamp.proto";
+message Envelope {
+  Child child = 1;
+  google.protobuf.Timestamp created = 2;
+}
+"#,
+            ),
+            source(
+                "models/child.proto",
+                r#"syntax = "proto3";
+package fixture;
+message Child { string name = 1; }
+"#,
+            ),
+        ];
+        let mut budget = ResourceBudget::default();
+
+        let schema =
+            compile_sources_with_budget(&sources, "main.proto", Language::English, &mut budget)
+                .expect("local and google imports should compile");
+
+        assert!(schema.message("fixture.Envelope").is_some());
+        assert!(schema.message("fixture.Child").is_some());
+    }
+
+    #[test]
+    fn rejects_unsafe_and_duplicate_source_names() {
+        for name in [
+            "../secret.proto",
+            "/absolute.proto",
+            "nested/../secret.proto",
+            "nested//child.proto",
+            "nested\\child.proto",
+            "C:/absolute.proto",
+            "https://example.com/schema.proto",
+            "folder/child file.proto",
+            "google/protobuf/timestamp.proto",
+            "schema.txt",
+        ] {
+            let sources = [source(name, "syntax = \"proto3\";")];
+            let mut budget = ResourceBudget::default();
+            let error = compile_sources_with_budget(&sources, name, Language::English, &mut budget)
+                .err()
+                .expect("non-normalized names must be rejected");
+            assert!(
+                error.contains("normalized relative .proto paths"),
+                "{name}: {error}"
+            );
+        }
+
+        let duplicate_sources = [
+            source("main.proto", "syntax = \"proto3\";"),
+            source("main.proto", "syntax = \"proto3\";"),
+        ];
+        let mut budget = ResourceBudget::default();
+        let error = compile_sources_with_budget(
+            &duplicate_sources,
+            "main.proto",
+            Language::English,
+            &mut budget,
+        )
+        .err()
+        .expect("duplicate names must be rejected");
+        assert!(error.contains("Duplicate schema file name"));
+    }
+
+    #[test]
+    fn rejects_missing_and_cyclic_imports() {
+        let missing = [source(
+            "main.proto",
+            "syntax = \"proto3\"; import \"missing.proto\"; message Main {}",
+        )];
+        let mut budget = ResourceBudget::default();
+        assert!(
+            compile_sources_with_budget(&missing, "main.proto", Language::English, &mut budget,)
+                .is_err()
+        );
+
+        let duplicate_symbols = [
+            source(
+                "main.proto",
+                "syntax = \"proto3\"; package fixture; import \"other.proto\"; message Main {}",
+            ),
+            source(
+                "other.proto",
+                "syntax = \"proto3\"; package fixture; message Main {}",
+            ),
+        ];
+        let mut budget = ResourceBudget::default();
+        assert!(
+            compile_sources_with_budget(
+                &duplicate_symbols,
+                "main.proto",
+                Language::English,
+                &mut budget,
+            )
+            .is_err()
+        );
+
+        let cyclic = [
+            source(
+                "main.proto",
+                "syntax = \"proto3\"; import \"other.proto\"; message Main {}",
+            ),
+            source(
+                "other.proto",
+                "syntax = \"proto3\"; import \"main.proto\"; message Other {}",
+            ),
+        ];
+        let mut budget = ResourceBudget::default();
+        assert!(
+            compile_sources_with_budget(&cyclic, "main.proto", Language::English, &mut budget,)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn enforces_schema_file_and_total_character_budgets() {
+        let sources = [
+            source("main.proto", "syntax = \"proto3\"; message Main {}"),
+            source("other.proto", "syntax = \"proto3\"; message Other {}"),
+        ];
+
+        let mut limits = ResourceLimits::default();
+        limits.max_schema_files = 1;
+        limits.max_duration = None;
+        let mut budget = ResourceBudget::new(limits);
+        let error =
+            compile_sources_with_budget(&sources, "main.proto", Language::English, &mut budget)
+                .err()
+                .expect("file-count budget should reject the workspace");
+        assert!(error.contains("schema file count"));
+        assert_eq!(
+            budget.report().expect("file-count limit").kind,
+            LimitKind::SchemaFileCount
+        );
+
+        let mut limits = ResourceLimits::default();
+        limits.max_schema_total_chars = 16;
+        limits.max_duration = None;
+        let mut budget = ResourceBudget::new(limits);
+        let error =
+            compile_sources_with_budget(&sources, "main.proto", Language::English, &mut budget)
+                .err()
+                .expect("total character budget should reject the workspace");
+        assert!(error.contains("total schema characters"));
+        assert_eq!(
+            budget.report().expect("total-character limit").kind,
+            LimitKind::SchemaTotalChars
+        );
+
+        let mut limits = ResourceLimits::default();
+        limits.max_schema_chars = 8;
+        limits.max_duration = None;
+        let mut budget = ResourceBudget::new(limits);
+        let error = compile_sources_with_budget(
+            &[source("main.proto", "syntax = \"proto3\";")],
+            "main.proto",
+            Language::English,
+            &mut budget,
+        )
+        .err()
+        .expect("per-file character budget should reject the source");
+        assert!(error.contains("schema characters"));
+        assert_eq!(
+            budget.report().expect("per-file limit").kind,
+            LimitKind::SchemaChars
+        );
     }
 
     #[test]

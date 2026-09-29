@@ -11,6 +11,8 @@ pub enum LimitKind {
     PayloadBytes,
     DecompressedBytes,
     SchemaChars,
+    SchemaTotalChars,
+    SchemaFileCount,
     JsonChars,
     FieldBytes,
     FrameCount,
@@ -34,6 +36,8 @@ impl LimitKind {
                 language.text("解压后载荷字节数", "decompressed payload bytes")
             }
             Self::SchemaChars => language.text("Schema 字符数", "schema characters"),
+            Self::SchemaTotalChars => language.text("Schema 总字符数", "total schema characters"),
+            Self::SchemaFileCount => language.text("Schema 文件数", "schema file count"),
             Self::JsonChars => language.text("JSON 字符数", "JSON characters"),
             Self::FieldBytes => language.text("单字段字节数", "field bytes"),
             Self::FrameCount => language.text("帧数量", "frame count"),
@@ -84,6 +88,8 @@ pub struct ResourceLimits {
     pub max_decompression_ratio: usize,
     pub max_field_bytes: usize,
     pub max_schema_chars: usize,
+    pub max_schema_total_chars: usize,
+    pub max_schema_files: usize,
     pub max_json_chars: usize,
     pub max_frames: usize,
     pub max_fields: usize,
@@ -119,6 +125,14 @@ impl ResourceLimits {
                 "GRPC_TOOLSET_LIMIT_SCHEMA_CHARS",
                 defaults.max_schema_chars,
             ),
+            max_schema_total_chars: env_usize(
+                "GRPC_TOOLSET_LIMIT_SCHEMA_TOTAL_CHARS",
+                defaults.max_schema_total_chars,
+            ),
+            max_schema_files: env_usize(
+                "GRPC_TOOLSET_LIMIT_SCHEMA_FILES",
+                defaults.max_schema_files,
+            ),
             max_json_chars: env_usize("GRPC_TOOLSET_LIMIT_JSON_CHARS", defaults.max_json_chars),
             max_frames: env_usize("GRPC_TOOLSET_LIMIT_FRAMES", defaults.max_frames),
             max_fields: env_usize("GRPC_TOOLSET_LIMIT_FIELDS", defaults.max_fields),
@@ -152,6 +166,8 @@ impl Default for ResourceLimits {
             max_decompression_ratio: 1000,
             max_field_bytes: 64 * 1024,
             max_schema_chars: 256 * 1024,
+            max_schema_total_chars: 512 * 1024,
+            max_schema_files: 4,
             max_json_chars: 1024 * 1024,
             max_frames: 128,
             max_fields: 4096,
@@ -219,6 +235,8 @@ impl ResourceBudget {
             max_decompression_ratio: usize::MAX,
             max_field_bytes: usize::MAX,
             max_schema_chars: usize::MAX,
+            max_schema_total_chars: usize::MAX,
+            max_schema_files: usize::MAX,
             max_json_chars: usize::MAX,
             max_frames: usize::MAX,
             max_fields: usize::MAX,
@@ -269,6 +287,24 @@ impl ResourceBudget {
             observed,
             self.limits.max_schema_chars,
             observed.min(self.limits.max_schema_chars),
+        )
+    }
+
+    pub fn check_schema_total_chars(&mut self, observed: usize) -> Result<(), LimitReport> {
+        self.check(
+            LimitKind::SchemaTotalChars,
+            observed,
+            self.limits.max_schema_total_chars,
+            observed.min(self.limits.max_schema_total_chars),
+        )
+    }
+
+    pub fn check_schema_file_count(&mut self, observed: usize) -> Result<(), LimitReport> {
+        self.check(
+            LimitKind::SchemaFileCount,
+            observed,
+            self.limits.max_schema_files,
+            observed.min(self.limits.max_schema_files),
         )
     }
 
