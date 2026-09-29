@@ -11,6 +11,7 @@ pub enum ErrorKind {
     MissingMessage,
     JsonMapping,
     Compression,
+    GrpcWeb,
     Unknown,
 }
 
@@ -69,6 +70,8 @@ impl ActionableError {
             || haystack.contains("decoding failed")
         {
             ErrorKind::Encoding
+        } else if haystack.contains("grpc-web") || haystack.contains("trailer") {
+            ErrorKind::GrpcWeb
         } else {
             ErrorKind::Unknown
         };
@@ -93,6 +96,7 @@ impl ActionableError {
             }
             ErrorKind::JsonMapping => language.text("JSON 映射错误", "JSON mapping error"),
             ErrorKind::Compression => language.text("压缩帧处理失败", "Compressed frame error"),
+            ErrorKind::GrpcWeb => language.text("gRPC-Web 帧错误", "gRPC-Web frame error"),
             ErrorKind::Unknown => language.text("无法处理输入", "Input could not be processed"),
         }
     }
@@ -134,6 +138,10 @@ impl ActionableError {
             ErrorKind::Compression => language.text(
                 "压缩标志不包含算法信息；只有明确选择匹配的 gzip 才会解压。",
                 "The compression flag does not identify the algorithm; decompression requires explicitly selecting the matching gzip encoding.",
+            ),
+            ErrorKind::GrpcWeb => language.text(
+                "gRPC-Web 数据帧或 trailer 结构无效，或触发了对应资源上限。",
+                "The gRPC-Web data frame or trailer is malformed or reached its resource budget.",
             ),
             ErrorKind::Unknown => language.text(
                 "底层解析没有生成可展示的完整结果。",
@@ -180,6 +188,10 @@ impl ActionableError {
                 "确认 gRPC 消息编码；若为 gzip，请选择 gzip 后重新解析。",
                 "Confirm the gRPC message encoding; select gzip and decode again if it uses gzip.",
             ),
+            ErrorKind::GrpcWeb => language.text(
+                "确认 Binary/Text 模式、5 字节帧长度和 trailer 的 name: value 格式。",
+                "Check Binary/Text mode, 5-byte frame lengths, and trailer name: value syntax.",
+            ),
             ErrorKind::Unknown => language.text(
                 "展开技术详情核对原因，修正输入后重新提交。",
                 "Open technical details, verify the cause, correct the input, and resubmit.",
@@ -213,6 +225,10 @@ mod tests {
         assert_eq!(
             ActionableError::from_detail("Schema has no message `demo.Missing`").kind,
             ErrorKind::MissingMessage
+        );
+        assert_eq!(
+            ActionableError::from_detail("The gRPC-Web trailer format is invalid").kind,
+            ErrorKind::GrpcWeb
         );
     }
 

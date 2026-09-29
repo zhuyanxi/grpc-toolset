@@ -33,11 +33,14 @@ struct FrameOut {
     index: usize,
     offset: usize,
     compressed: bool,
+    is_trailer: bool,
     decompressed_bytes: Option<usize>,
     limit_reached: bool,
     declared: u32,
     actual: usize,
     problem_text: String,
+    trailer_headers: Vec<frame::TrailerHeader>,
+    trailer_problem_text: String,
     rows: Vec<wire::Row>,
     error_text: String,
     depth: usize,
@@ -139,21 +142,23 @@ async fn wire_page(cx: &Cx) -> Result<impl View> {
                     </div>
 
                     <div class="row-2">
+                        if framing.get() != "grpc-web-text" {
+                            <div class="field">
+                                <label class="label" for="wire-enc">(language.text("输入编码", "Input encoding"))</label>
+                                <select
+                                    id="wire-enc"
+                                    class="select"
+                                    :value=$(encoding.get())
+                                    @change=$(|e: Event| encoding.set(e.target.value))
+                                >
+                                    <option value="auto">(language.text("自动识别", "Auto-detect"))</option>
+                                    <option value="hex">"hex"</option>
+                                    <option value="base64">"base64"</option>
+                                </select>
+                            </div>
+                        }
                         <div class="field">
-                            <label class="label" for="wire-enc">(language.text("输入编码", "Input encoding"))</label>
-                            <select
-                                id="wire-enc"
-                                class="select"
-                                :value=$(encoding.get())
-                                @change=$(|e: Event| encoding.set(e.target.value))
-                            >
-                                <option value="auto">(language.text("自动识别", "Auto-detect"))</option>
-                                <option value="hex">"hex"</option>
-                                <option value="base64">"base64"</option>
-                            </select>
-                        </div>
-                        <div class="field">
-                            <label class="label" for="wire-frame">(language.text("分帧方式", "Framing mode"))</label>
+                            <label class="label" for="wire-frame">(language.text("消息格式", "Message format"))</label>
                             <select
                                 id="wire-frame"
                                 class="select"
@@ -162,10 +167,18 @@ async fn wire_page(cx: &Cx) -> Result<impl View> {
                             >
                                 <option value="auto">(language.text("自动识别 gRPC 帧", "Auto-detect gRPC frames"))</option>
                                 <option value="framed">(language.text("按 gRPC 帧解析", "Parse as gRPC frames"))</option>
+                                <option value="grpc-web-binary">"gRPC-Web Binary"</option>
+                                <option value="grpc-web-text">"gRPC-Web Text"</option>
                                 <option value="raw">(language.text("当作裸消息", "Treat as raw message"))</option>
                             </select>
                         </div>
                     </div>
+                    if framing.get() == "grpc-web-text" {
+                        <p class="hint">(language.text(
+                            "粘贴完整的 gRPC-Web Text base64 响应体；支持以 padding 分隔的连续编码块。",
+                            "Paste the complete gRPC-Web Text base64 response body; consecutive padded chunks are supported."
+                        ))</p>
+                    }
 
                     <div class="field">
                         <label class="label" for="wire-compression">(language.text("压缩编码", "Message encoding"))</label>
@@ -225,6 +238,7 @@ async fn wire_result(
     compression: String,
 ) -> Result<impl View> {
     let language = Language::from_code(&language);
+    let grpc_web = matches!(framing.as_str(), "grpc-web-binary" | "grpc-web-text");
     let mut phase = Phase::Idle;
     let mut error = String::new();
     let mut frames: Vec<FrameOut> = Vec::new();
@@ -322,7 +336,7 @@ async fn wire_result(
                             <div class="frame-head">
                                 <span>(format!("{} #{}", language.text("帧", "Frame"), out.index))</span>
                                 <span>(format!("{} {}", language.text("偏移", "Offset"), format!("{:#x}", out.offset)))</span>
-                                <span class=(badge_class(!out.problem_text.is_empty() || !out.error_text.is_empty()))>
+                                <span class=(badge_class(!out.problem_text.is_empty() || !out.error_text.is_empty() || !out.trailer_problem_text.is_empty()))>
                                     (frame_status(&out, language))
                                 </span>
                                 <span>(format!(
@@ -338,23 +352,44 @@ async fn wire_result(
                                 }
                                 <span>(format!("{} {}", language.text("嵌套深度", "Nesting depth"), out.depth))</span>
                             </div>
-                            if let Some(decompressed_bytes) = out.decompressed_bytes {
-                                <div class="banner banner-info" role="status" aria-live="polite">
-                                    <div class="banner-title">(language.text("gzip 解压完成", "gzip decompressed"))</div>
-                                    <div>(format!("{} {}", decompressed_bytes, language.text("解压后字节", "decompressed bytes")))</div>
-                                </div>
-                            }
                             if !out.error_text.is_empty() {
                                 actionable_error(detail: out.error_text, language: language)
                             }
                             if !out.problem_text.is_empty() {
                                 actionable_error(detail: out.problem_text, language: language)
                             }
-                            if out.rows.is_empty() {
-                                <div class="empty">(language.text("该帧没有解析出任何字段", "This frame contained no decoded fields"))</div>
+                            if !out.trailer_problem_text.is_empty() {
+                                actionable_error(detail: out.trailer_problem_text, language: language)
                             }
-                            if !out.rows.is_empty() {
-                                wire_table(rows: out.rows, language: language)
+                            if out.is_trailer {
+                                <div class="banner banner-info trailer-summary" role="status">
+                                    <div class="banner-title">(language.text("gRPC-Web trailer 帧", "gRPC-Web trailer frame"))</div>
+                                    if out.trailer_headers.is_empty() {
+                                        <div class="empty">(language.text("没有可显示的 trailer 字段", "No trailer fields to display"))</div>
+                                    } else {
+                                        <dl class="kv">
+                                            for header in out.trailer_headers {
+                                                <div>
+                                                    <dt>(header.name)</dt>
+                                                    <dd>(format!("{} · {} {}", language.text("值已隐藏", "value hidden"), header.value_bytes, language.text("字节", "bytes")))</dd>
+                                                </div>
+                                            }
+                                        </dl>
+                                    }
+                                </div>
+                            } else {
+                                if let Some(decompressed_bytes) = out.decompressed_bytes {
+                                    <div class="banner banner-info" role="status" aria-live="polite">
+                                        <div class="banner-title">(language.text("gzip 解压完成", "gzip decompressed"))</div>
+                                        <div>(format!("{} {}", decompressed_bytes, language.text("解压后字节", "decompressed bytes")))</div>
+                                    </div>
+                                }
+                                if out.rows.is_empty() {
+                                    <div class="empty">(language.text("该帧没有解析出任何字段", "This frame contained no decoded fields"))</div>
+                                }
+                                if !out.rows.is_empty() {
+                                    wire_table(rows: out.rows, language: language)
+                                }
                             }
                         </div>
                     }
@@ -362,7 +397,11 @@ async fn wire_result(
 
                 <div class="sect">
                     <div class="output-head">
-                        <p class="sect-label">(language.text("原始字节 / hexdump", "Raw bytes / hexdump"))</p>
+                        <p class="sect-label">(if grpc_web {
+                            language.text("数据帧字节 / hexdump", "Data-frame bytes / hexdump")
+                        } else {
+                            language.text("原始字节 / hexdump", "Raw bytes / hexdump")
+                        })</p>
                         <div class="panel-actions">
                             copy_button(
                                 target: "wire-raw-bytes",
@@ -394,7 +433,7 @@ async fn wire_result(
                 </div>
                 <div class="sect">
                     <div class="output-head">
-                        <p class="sect-label">"base64"</p>
+                        <p class="sect-label">(if grpc_web { "data frames base64" } else { "base64" })</p>
                         <div class="panel-actions">
                             copy_button(
                                 target: "wire-base64",
@@ -432,10 +471,12 @@ async fn wire_result(
 fn frame_status(frame: &FrameOut, language: Language) -> String {
     if frame.limit_reached {
         language.text("已受限", "Limited").to_owned()
-    } else if !frame.error_text.is_empty() {
+    } else if !frame.error_text.is_empty() || !frame.trailer_problem_text.is_empty() {
         language.text("解析出错", "Decode error").to_owned()
     } else if !frame.problem_text.is_empty() {
         language.text("帧不完整", "Incomplete frame").to_owned()
+    } else if frame.is_trailer {
+        language.text("Trailer", "Trailer").to_owned()
     } else {
         "OK".to_owned()
     }
@@ -472,11 +513,19 @@ fn analyze(
     language: Language,
 ) -> Result<Output, String> {
     let mut budget = ResourceBudget::configured();
-    let encoding = codec::Encoding::parse(enc);
-    let bytes = codec::decode_with_budget(input, encoding, language, &mut budget)?;
+    let grpc_web_text = mode == "grpc-web-text";
+    let grpc_web = grpc_web_text || mode == "grpc-web-binary";
+    let bytes = if grpc_web_text {
+        frame::decode_grpc_web_text_with_budget(input, language, &mut budget)?
+    } else {
+        let encoding = codec::Encoding::parse(enc);
+        codec::decode_with_budget(input, encoding, language, &mut budget)?
+    };
+    let mut display_bytes = if grpc_web { Vec::new() } else { bytes.clone() };
+    let mut display_bytes_complete = true;
 
     let framed = match mode {
-        "framed" => true,
+        "framed" | "grpc-web-binary" | "grpc-web-text" => true,
         "raw" => false,
         _ => frame::looks_framed(&bytes),
     };
@@ -487,13 +536,42 @@ fn analyze(
     let analysis_limit;
 
     if framed {
-        let parsed = frame::parse_frames_with_budget(&bytes, language, &mut budget);
+        let parsed = if grpc_web {
+            frame::parse_grpc_web_frames_with_budget(&bytes, language, &mut budget)
+        } else {
+            frame::parse_frames_with_budget(&bytes, language, &mut budget)
+        };
         let mut branch_limit = parsed.limit;
+        if grpc_web {
+            display_bytes_complete = parsed.limit.is_none();
+            for frame in &parsed.frames {
+                if frame.is_trailer {
+                    continue;
+                }
+                if frame.problem.is_some() {
+                    display_bytes_complete = false;
+                    continue;
+                }
+
+                let end = frame
+                    .offset
+                    .saturating_add(5)
+                    .saturating_add(frame.payload.len());
+                if let Some(raw_frame) = bytes.get(frame.offset..end) {
+                    display_bytes.extend_from_slice(raw_frame);
+                } else {
+                    display_bytes_complete = false;
+                }
+            }
+        }
         for raw in parsed.frames {
             let mut decompressed_payload = None;
             let mut compression_error = None;
             let mut decompression_limit = None;
-            if raw.compressed && raw.problem.is_none() {
+            let mut trailer_headers = Vec::new();
+            let mut trailer_problem_text = String::new();
+            let mut trailer_limit = None;
+            if raw.compressed && !raw.is_trailer && raw.problem.is_none() {
                 if compression == "gzip" {
                     match frame::decompress_gzip_with_budget(&raw.payload, &mut budget) {
                         Ok(decoded) => decompressed_payload = Some(decoded),
@@ -514,7 +592,18 @@ fn analyze(
                 }
             }
 
-            let can_decode = !raw.compressed || decompressed_payload.is_some();
+            if raw.is_trailer && raw.problem.is_none() {
+                let trailers =
+                    frame::parse_trailer_headers_with_budget(&raw.payload, language, &mut budget);
+                trailer_headers = trailers.headers;
+                trailer_problem_text = trailers.problem.unwrap_or_default();
+                trailer_limit = trailers.limit;
+                branch_limit = branch_limit.or(budget.report());
+            }
+
+            let can_decode = !raw.is_trailer
+                && (!raw.compressed || decompressed_payload.is_some())
+                && (!grpc_web || raw.problem.is_none());
             let decoded_bytes = decompressed_payload
                 .as_deref()
                 .unwrap_or(raw.payload.as_slice());
@@ -532,11 +621,16 @@ fn analyze(
                 index: raw.index,
                 offset: raw.offset,
                 compressed: raw.compressed,
+                is_trailer: raw.is_trailer,
                 decompressed_bytes: decompressed_payload.as_ref().map(Vec::len),
-                limit_reached: decompression_limit.is_some() || message_limit.is_some(),
+                limit_reached: decompression_limit.is_some()
+                    || message_limit.is_some()
+                    || trailer_limit.is_some(),
                 declared: raw.declared_len,
                 actual: raw.payload.len(),
                 problem_text: raw.problem.unwrap_or_default(),
+                trailer_headers,
+                trailer_problem_text,
                 rows,
                 error_text: compression_error.or(error).unwrap_or_default(),
                 depth,
@@ -552,11 +646,14 @@ fn analyze(
             index: 0,
             offset: 0,
             compressed: false,
+            is_trailer: false,
             decompressed_bytes: None,
             limit_reached: false,
             declared: bytes.len() as u32,
             actual: bytes.len(),
             problem_text: String::new(),
+            trailer_headers: Vec::new(),
+            trailer_problem_text: String::new(),
             rows,
             error_text: error.unwrap_or_default(),
             depth,
@@ -564,15 +661,18 @@ fn analyze(
         analysis_limit = message_limit.or(budget.report());
     }
 
-    let base64 = codec::to_base64_with_budget(&bytes, &mut budget);
-    let dump = codec::hexdump_with_budget(&bytes, language, &mut budget);
-    let base64_complete = base64.len() == bytes.len().div_ceil(3) * 4;
-    let dump_available = !bytes.is_empty();
-    let dump_complete = bytes.is_empty() || dump.ends_with('\n');
+    let base64 = codec::to_base64_with_budget(&display_bytes, &mut budget);
+    let dump = codec::hexdump_with_budget(&display_bytes, language, &mut budget);
+    let base64_complete =
+        display_bytes_complete && base64.len() == display_bytes.len().div_ceil(3) * 4;
+    let dump_available = !display_bytes.is_empty();
+    let dump_complete =
+        display_bytes_complete && (display_bytes.is_empty() || dump.ends_with('\n'));
     let fields_available = frames_out.iter().any(|frame| !frame.rows.is_empty());
     let frames_complete = frames_out.iter().all(|frame| {
         frame.error_text.is_empty()
             && frame.problem_text.is_empty()
+            && frame.trailer_problem_text.is_empty()
             && !frame.limit_reached
             && (!frame.compressed || frame.decompressed_bytes.is_some())
     });
@@ -598,8 +698,15 @@ fn analyze(
         (
             language.text("分帧", "Framing").to_owned(),
             if framed {
+                let protocol = if grpc_web_text {
+                    language.text("gRPC-Web Text", "gRPC-Web Text")
+                } else if grpc_web {
+                    language.text("gRPC-Web Binary", "gRPC-Web Binary")
+                } else {
+                    "gRPC"
+                };
                 format!(
-                    "gRPC · {} {}",
+                    "{protocol} · {} {}",
                     frames_out.len(),
                     language.text("帧", "frames")
                 )
@@ -626,7 +733,7 @@ fn analyze(
         dump_available,
         base64,
         base64_complete,
-        base64_available: !bytes.is_empty(),
+        base64_available: !display_bytes.is_empty(),
         fields_complete,
         fields_available,
         fields_reason,
