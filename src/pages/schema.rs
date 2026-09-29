@@ -13,8 +13,8 @@ use topcoat::{
 
 use crate::{
     components::{
-        actionable_error, copy_button, data_notice, metrics, passive_actionable_error,
-        schema_table, unknown_fields_notice,
+        actionable_error, copy_button, data_notice, download_button, export_notice, metrics,
+        passive_actionable_error, schema_table, unknown_fields_notice,
     },
     i18n::{Language, language_from_request},
     pb::{
@@ -327,6 +327,7 @@ async fn decode_result(
     let mut error = String::new();
     let mut rows: Vec<pbs::Row> = Vec::new();
     let mut json = String::new();
+    let mut json_complete = false;
     let mut meta: Vec<(String, String)> = Vec::new();
     let mut limit: Option<LimitReport> = None;
     let mut schema_unavailable = false;
@@ -376,6 +377,7 @@ async fn decode_result(
                             ];
                             rows = decoded.rows;
                             json = decoded.json;
+                            json_complete = decoded.json_complete;
                             limit = decoded.limit;
                             unknown = decoded.unknown;
                         }
@@ -387,6 +389,26 @@ async fn decode_result(
             schema_unavailable = true;
         }
     }
+
+    let fields_available = !rows.is_empty();
+    let fields_complete = limit.is_none();
+    let fields_reason = limit
+        .map(|report| report.message(language))
+        .unwrap_or_default();
+    let json_export_reason = if json_complete && !json.is_empty() {
+        String::new()
+    } else if !json_complete {
+        language
+            .text(
+                "JSON 已达到输出上限，不能导出不完整文件。",
+                "The JSON output reached its limit and cannot be exported as an incomplete file.",
+            )
+            .to_owned()
+    } else {
+        language
+            .text("没有 JSON 结果可导出", "No JSON result to export")
+            .to_owned()
+    };
 
     Ok(view! {
         match phase {
@@ -408,6 +430,7 @@ async fn decode_result(
                         language.text("反序列化完成", "Deserialization complete")
                     })
                 </div>
+                export_notice(language: language)
                 metrics(items: meta)
                 if let Some(limit) = limit {
                     <div class="banner banner-info">(limit.message(language))</div>
@@ -415,6 +438,21 @@ async fn decode_result(
                 if !unknown.is_empty() {
                     unknown_fields_notice(unknown: unknown, language: language)
                 }
+                <div class="sect output-head">
+                    <p class="sect-label">(language.text("字段表 JSON", "Field table JSON"))</p>
+                    download_button(
+                        target: "schema-decode-result",
+                        filename: "grpc-toolset-schema-decode-fields.json",
+                        mime_type: "application/json;charset=utf-8",
+                        format: "fields-json",
+                        chinese_label: "下载字段",
+                        english_label: "Download fields",
+                        disabled: !fields_available,
+                        complete: fields_complete,
+                        reason: if fields_available { fields_reason.clone() } else { language.text("没有字段结果可导出", "No field results to export").to_owned() },
+                        language: language,
+                    )
+                </div>
                 schema_table(rows: rows, language: language)
                 <div class="sect">
                     <div class="output-head">
@@ -423,6 +461,18 @@ async fn decode_result(
                             target: "schema-decode-json",
                             chinese_label: "复制",
                             english_label: "Copy",
+                            language: language,
+                        )
+                        download_button(
+                            target: "schema-decode-json",
+                            filename: "grpc-toolset-schema-decode.json",
+                            mime_type: "application/json;charset=utf-8",
+                            format: "text",
+                            chinese_label: "下载 JSON",
+                            english_label: "Download JSON",
+                            disabled: !json_complete || json.is_empty(),
+                            complete: json_complete,
+                            reason: json_export_reason.clone(),
                             language: language,
                         )
                     </div>
@@ -446,6 +496,9 @@ async fn encode_result(
     let mut rows: Vec<pbs::Row> = Vec::new();
     let mut hex = String::new();
     let mut base64 = String::new();
+    let mut hex_complete = false;
+    let mut base64_complete = false;
+    let mut encoded_bytes = 0usize;
     let mut meta: Vec<(String, String)> = Vec::new();
     let mut limit: Option<LimitReport> = None;
     let mut schema_unavailable = false;
@@ -464,6 +517,9 @@ async fn encode_result(
         {
             match pbs::encode_with_budget(&schema, &message, &json, language, &mut budget) {
                 Ok(encoded) => {
+                    encoded_bytes = encoded.bytes;
+                    hex_complete = encoded.hex.len() == encoded.bytes.saturating_mul(2);
+                    base64_complete = encoded.base64.len() == encoded.bytes.div_ceil(3) * 4;
                     phase = Phase::Done;
                     meta = vec![
                         (
@@ -491,6 +547,40 @@ async fn encode_result(
         }
     }
 
+    let fields_available = !rows.is_empty();
+    let fields_complete = limit.is_none();
+    let fields_reason = limit
+        .map(|report| report.message(language))
+        .unwrap_or_default();
+    let hex_export_reason = if encoded_bytes == 0 {
+        language
+            .text("没有 hex 结果可导出", "No hex result to export")
+            .to_owned()
+    } else if !hex_complete {
+        language
+            .text(
+                "hex 输出已截断，不能按完整结果导出。",
+                "The hex output is truncated and cannot be exported as a complete result.",
+            )
+            .to_owned()
+    } else {
+        String::new()
+    };
+    let base64_export_reason = if encoded_bytes == 0 {
+        language
+            .text("没有 base64 结果可导出", "No base64 result to export")
+            .to_owned()
+    } else if !base64_complete {
+        language
+            .text(
+                "base64 输出已截断，不能按完整结果导出。",
+                "The base64 output is truncated and cannot be exported as a complete result.",
+            )
+            .to_owned()
+    } else {
+        String::new()
+    };
+
     Ok(view! {
         match phase {
             Phase::Idle => <div class="empty">(language.text("尚未提交 JSON", "No JSON submitted"))</div>,
@@ -511,6 +601,7 @@ async fn encode_result(
                         language.text("序列化完成", "Serialization complete")
                     })
                 </div>
+                export_notice(language: language)
                 metrics(items: meta)
                 if let Some(limit) = limit {
                     <div class="banner banner-info">(limit.message(language))</div>
@@ -522,6 +613,18 @@ async fn encode_result(
                             target: "schema-encode-hex",
                             chinese_label: "复制",
                             english_label: "Copy",
+                            language: language,
+                        )
+                        download_button(
+                            target: "schema-encode-hex",
+                            filename: "grpc-toolset-schema-encode.hex",
+                            mime_type: "text/plain;charset=utf-8",
+                            format: "text",
+                            chinese_label: "下载 hex",
+                            english_label: "Download hex",
+                            disabled: !hex_complete || encoded_bytes == 0,
+                            complete: hex_complete,
+                            reason: hex_export_reason.clone(),
                             language: language,
                         )
                     </div>
@@ -536,11 +639,37 @@ async fn encode_result(
                             english_label: "Copy",
                             language: language,
                         )
+                        download_button(
+                            target: "schema-encode-base64",
+                            filename: "grpc-toolset-schema-encode-base64.txt",
+                            mime_type: "text/plain;charset=utf-8",
+                            format: "text",
+                            chinese_label: "下载",
+                            english_label: "Download",
+                            disabled: !base64_complete || encoded_bytes == 0,
+                            complete: base64_complete,
+                            reason: base64_export_reason.clone(),
+                            language: language,
+                        )
                     </div>
                     <pre id="schema-encode-base64" class="dump">(base64)</pre>
                 </div>
                 <div class="sect">
-                    <p class="sect-label">(language.text("字段结构", "Field structure"))</p>
+                    <div class="output-head">
+                        <p class="sect-label">(language.text("字段结构", "Field structure"))</p>
+                        download_button(
+                            target: "schema-encode-result",
+                            filename: "grpc-toolset-schema-encode-fields.json",
+                            mime_type: "application/json;charset=utf-8",
+                            format: "fields-json",
+                            chinese_label: "下载字段",
+                            english_label: "Download fields",
+                            disabled: !fields_available,
+                            complete: fields_complete,
+                            reason: if fields_available { fields_reason.clone() } else { language.text("没有字段结果可导出", "No field results to export").to_owned() },
+                            language: language,
+                        )
+                    </div>
                     schema_table(rows: rows, language: language)
                 </div>
             },

@@ -104,6 +104,8 @@ impl FileResolver for InMemoryResolver {
 pub struct Decoded {
     /// 规范 JSON 编码。
     pub json: String,
+    /// Whether the JSON is complete rather than the budget placeholder.
+    pub json_complete: bool,
     /// 扁平化的字段行。
     pub rows: Vec<Row>,
     /// 消息全名。
@@ -187,7 +189,8 @@ pub fn decode_with_budget(
     let mut writer = CappedWriter::new(budget.limits().max_json_chars);
     let mut serializer = serde_json::Serializer::pretty(&mut writer);
     let serialization = serde::Serialize::serialize(&message, &mut serializer);
-    let json = if writer.truncated {
+    let json_complete = !writer.truncated;
+    let json = if !json_complete {
         budget.mark_limit(
             LimitKind::JsonChars,
             budget.limits().max_json_chars,
@@ -207,6 +210,7 @@ pub fn decode_with_budget(
 
     Ok(Decoded {
         json,
+        json_complete,
         rows,
         message: descriptor.full_name().to_owned(),
         unknown,
@@ -673,6 +677,7 @@ message Message {
         )
         .expect("message should decode with a bounded JSON result");
 
+        assert!(!decoded.json_complete);
         assert!(decoded.json.contains("incomplete JSON"));
         assert_eq!(
             decoded.limit.expect("JSON limit").kind,
@@ -699,6 +704,7 @@ message Message {
         .expect("message should decode with partial rows");
 
         assert_eq!(decoded.rows.len(), 1);
+        assert!(decoded.json_complete);
         assert_eq!(decoded.limit.expect("row limit").kind, LimitKind::RowCount);
     }
 

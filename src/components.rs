@@ -54,6 +54,49 @@ pub async fn copy_button(
 }
 
 #[component]
+pub async fn download_button(
+    target: &str,
+    filename: &str,
+    mime_type: &str,
+    format: &str,
+    chinese_label: &'static str,
+    english_label: &'static str,
+    disabled: bool,
+    complete: bool,
+    reason: String,
+    language: Language,
+) -> Result<impl View> {
+    let status_id = format!("{target}-download-status");
+
+    Ok(view! {
+        <span class="copy-control">
+            <button
+                class="btn btn-sm download-btn"
+                type="button"
+                data-export-target=(target)
+                data-export-filename=(filename)
+                data-export-mime=(mime_type)
+                data-export-format=(format)
+                data-export-complete=(if complete { "true" } else { "false" })
+                data-export-reason=(reason.clone())
+                data-export-status=(status_id.clone())
+                data-export-success=(language.text("已下载", "Downloaded"))
+                data-export-failure=(language.text("下载失败", "Download failed"))
+                data-export-empty=(language.text("没有可导出的结果", "No result to export"))
+                aria-describedby=(status_id.clone())
+                title=(if reason.is_empty() { language.text("下载当前结果", "Download current result") } else { reason.as_str() })
+                if disabled {
+                    disabled=""
+                }
+            >
+                (language.text(chinese_label, english_label))
+            </button>
+            <span id=(status_id) class="copy-status" role="status" aria-live="polite">(reason)</span>
+        </span>
+    })
+}
+
+#[component]
 pub async fn actionable_error(detail: String, language: Language) -> Result<impl View> {
     let error = ActionableError::from_detail(detail);
 
@@ -125,6 +168,18 @@ pub async fn data_notice(language: Language) -> Result<impl View> {
             </p>
             <a href=(privacy_href)>(language.text("查看完整数据处理说明", "Read the full data processing guide"))</a>
         </aside>
+    })
+}
+
+#[component]
+pub async fn export_notice(language: Language) -> Result<impl View> {
+    Ok(view! {
+        <div class="banner banner-info export-notice" role="note">
+            (language.text(
+                "下载文件在浏览器本地生成，不会重新上传到本站；文件可能包含敏感调试数据，请妥善保管。",
+                "Downloads are generated locally in your browser and are not re-uploaded to this site. Files may contain sensitive debugging data; handle them securely."
+            ))
+        </div>
     })
 }
 

@@ -12,7 +12,10 @@ use topcoat::{
 };
 
 use crate::{
-    components::{actionable_error, copy_button, data_notice, metrics, wire_table},
+    components::{
+        actionable_error, copy_button, data_notice, download_button, export_notice, metrics,
+        wire_table,
+    },
     i18n::{Language, language_from_request},
     pb::{
         codec, frame,
@@ -227,7 +230,14 @@ async fn wire_result(
     let mut frames: Vec<FrameOut> = Vec::new();
     let mut summary: Vec<(String, String)> = Vec::new();
     let mut dump = String::new();
+    let mut dump_complete = false;
+    let mut dump_available = false;
     let mut base64 = String::new();
+    let mut base64_complete = false;
+    let mut base64_available = false;
+    let mut fields_complete = false;
+    let mut fields_available = false;
+    let mut fields_reason = String::new();
     let mut limit: Option<LimitReport> = None;
 
     if !payload.trim().is_empty() {
@@ -241,7 +251,14 @@ async fn wire_result(
                 summary = out.summary;
                 frames = out.frames;
                 dump = out.dump;
+                dump_complete = out.dump_complete;
+                dump_available = out.dump_available;
                 base64 = out.base64;
+                base64_complete = out.base64_complete;
+                base64_available = out.base64_available;
+                fields_complete = out.fields_complete;
+                fields_available = out.fields_available;
+                fields_reason = out.fields_reason;
                 limit = out.limit;
             }
         }
@@ -266,6 +283,7 @@ async fn wire_result(
                         language.text("解析完成", "Decode complete")
                     })
                 </div>
+                export_notice(language: language)
                 metrics(items: summary)
 
                 <div class="banner banner-info" role="status" aria-live="polite">
@@ -278,13 +296,29 @@ async fn wire_result(
                     </div>
                 </div>
 
+                <div class="sect output-head">
+                    <p class="sect-label">(language.text("字段表 JSON", "Field table JSON"))</p>
+                    download_button(
+                        target: "wire-result-content",
+                        filename: "grpc-toolset-wire-fields.json",
+                        mime_type: "application/json;charset=utf-8",
+                        format: "fields-json",
+                        chinese_label: "下载字段",
+                        english_label: "Download fields",
+                        disabled: !fields_available,
+                        complete: fields_complete,
+                        reason: if fields_available { fields_reason.clone() } else { language.text("没有字段结果可导出", "No field results to export").to_owned() },
+                        language: language,
+                    )
+                </div>
+
                 if let Some(limit) = limit {
                     <div class="banner banner-info">(limit.message(language))</div>
                 }
 
                 <div class="sect">
                     for out in frames {
-                        <div class="frame-block">
+                        <div class="frame-block" data-export-frame-index=(out.index.to_string()) data-export-frame-offset=(out.offset.to_string())>
                             <div class="frame-head">
                                 <span>(format!("{} #{}", language.text("帧", "Frame"), out.index))</span>
                                 <span>(format!("{} {}", language.text("偏移", "Offset"), format!("{:#x}", out.offset)))</span>
@@ -335,6 +369,24 @@ async fn wire_result(
                             english_label: "Copy",
                             language: language,
                         )
+                        download_button(
+                            target: "wire-raw-bytes",
+                            filename: "grpc-toolset-wire-hexdump.txt",
+                            mime_type: "text/plain;charset=utf-8",
+                            format: "text",
+                            chinese_label: "下载",
+                            english_label: "Download",
+                            disabled: !dump_available || !dump_complete,
+                            complete: dump_complete,
+                            reason: if !dump_available {
+                                language.text("没有原始字节可导出", "No raw bytes to export").to_owned()
+                            } else if !dump_complete {
+                                language.text("hexdump 已截断，不能按完整结果导出。", "The hexdump is truncated and cannot be exported as a complete result.").to_owned()
+                            } else {
+                                String::new()
+                            },
+                            language: language,
+                        )
                     </div>
                     <pre id="wire-raw-bytes" class="dump">(dump)</pre>
                 </div>
@@ -345,6 +397,24 @@ async fn wire_result(
                             target: "wire-base64",
                             chinese_label: "复制",
                             english_label: "Copy",
+                            language: language,
+                        )
+                        download_button(
+                            target: "wire-base64",
+                            filename: "grpc-toolset-wire-base64.txt",
+                            mime_type: "text/plain;charset=utf-8",
+                            format: "text",
+                            chinese_label: "下载",
+                            english_label: "Download",
+                            disabled: !base64_available || !base64_complete,
+                            complete: base64_complete,
+                            reason: if !base64_available {
+                                language.text("没有 base64 结果可导出", "No base64 result to export").to_owned()
+                            } else if !base64_complete {
+                                language.text("base64 已截断，不能按完整结果导出。", "The base64 output is truncated and cannot be exported as a complete result.").to_owned()
+                            } else {
+                                String::new()
+                            },
                             language: language,
                         )
                     </div>
@@ -379,7 +449,14 @@ struct Output {
     summary: Vec<(String, String)>,
     frames: Vec<FrameOut>,
     dump: String,
+    dump_complete: bool,
+    dump_available: bool,
     base64: String,
+    base64_complete: bool,
+    base64_available: bool,
+    fields_complete: bool,
+    fields_available: bool,
+    fields_reason: String,
     limit: Option<LimitReport>,
 }
 
@@ -403,7 +480,7 @@ fn analyze(
     let mut frames_out = Vec::new();
     let mut total_fields = 0usize;
     let mut max_depth = 0usize;
-    let limit;
+    let analysis_limit;
 
     if framed {
         let parsed = frame::parse_frames_with_budget(&bytes, language, &mut budget);
@@ -461,7 +538,7 @@ fn analyze(
                 depth,
             });
         }
-        limit = branch_limit.or(budget.report());
+        analysis_limit = branch_limit.or(budget.report());
     } else {
         let (rows, error, depth, message_limit) = decode_message(&bytes, language, &mut budget);
         total_fields = rows.len();
@@ -480,10 +557,35 @@ fn analyze(
             error_text: error.unwrap_or_default(),
             depth,
         });
-        limit = message_limit.or(budget.report());
+        analysis_limit = message_limit.or(budget.report());
     }
 
     let base64 = codec::to_base64_with_budget(&bytes, &mut budget);
+    let dump = codec::hexdump_with_budget(&bytes, language, &mut budget);
+    let base64_complete = base64.len() == bytes.len().div_ceil(3) * 4;
+    let dump_available = !bytes.is_empty();
+    let dump_complete = bytes.is_empty() || dump.ends_with('\n');
+    let fields_available = frames_out.iter().any(|frame| !frame.rows.is_empty());
+    let frames_complete = frames_out.iter().all(|frame| {
+        frame.error_text.is_empty()
+            && frame.problem_text.is_empty()
+            && !frame.limit_reached
+            && (!frame.compressed || frame.decompressed_bytes.is_some())
+    });
+    let fields_complete = analysis_limit.is_none() && frames_complete;
+    let fields_reason = if let Some(report) = analysis_limit {
+        report.message(language)
+    } else if frames_complete {
+        String::new()
+    } else {
+        language
+            .text(
+                "至少有一帧未完整解析；导出仅包含当前展示的字段行。",
+                "At least one frame was not fully decoded; the export contains only the field rows currently shown.",
+            )
+            .to_owned()
+    };
+    let limit = analysis_limit.or(budget.report());
     let summary = vec![
         (
             language.text("总字节", "Total bytes").to_owned(),
@@ -515,8 +617,15 @@ fn analyze(
     Ok(Output {
         summary,
         frames: frames_out,
-        dump: codec::hexdump_with_budget(&bytes, language, &mut budget),
+        dump,
+        dump_complete,
+        dump_available,
         base64,
+        base64_complete,
+        base64_available: !bytes.is_empty(),
+        fields_complete,
+        fields_available,
+        fields_reason,
         limit,
     })
 }

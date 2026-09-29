@@ -67,8 +67,100 @@ const INTERACTION_SCRIPT: &str = r#"
         }
     };
 
+    const setExportStatus = (button, message, success) => {
+        const statusId = button.getAttribute('data-export-status');
+        const status = statusId ? document.getElementById(statusId) : null;
+        if (!status) return;
+        status.textContent = message;
+        status.classList.toggle('copy-status-ok', success);
+        status.classList.toggle('copy-status-error', !success);
+    };
+
+    const fieldRows = (container) => {
+        const tables = [...container.querySelectorAll('.desktop-fields table')];
+        return tables.map((table) => {
+            const columns = [...table.querySelectorAll('thead th')]
+                .map((cell) => (cell.textContent || '').trim());
+            const frame = table.closest('[data-export-frame-index]');
+            const rows = [...table.querySelectorAll('tbody tr')].map((row) => {
+                const values = [...row.querySelectorAll('td')];
+                return Object.fromEntries(values.map((cell, index) => [
+                    columns[index] || `column_${index + 1}`,
+                    (cell.textContent || '').trim(),
+                ]));
+            });
+            return {
+                frameIndex: frame ? Number(frame.dataset.exportFrameIndex) : null,
+                frameOffset: frame ? Number(frame.dataset.exportFrameOffset) : null,
+                columns,
+                rows,
+            };
+        });
+    };
+
+    const exportValue = (button) => {
+        const targetId = button.getAttribute('data-export-target');
+        const target = targetId ? document.getElementById(targetId) : null;
+        if (!target) return '';
+
+        if (button.getAttribute('data-export-format') === 'fields-json') {
+            const tables = fieldRows(target);
+            const rows = tables.flatMap((table) => table.rows.map((row) => ({
+                ...(table.frameIndex === null ? {} : {
+                    frameIndex: table.frameIndex,
+                    frameOffset: table.frameOffset,
+                }),
+                ...row,
+            })));
+            if (button.getAttribute('data-export-complete') === 'true') {
+                return JSON.stringify(rows, null, 2);
+            }
+            return JSON.stringify({
+                complete: false,
+                reason: button.getAttribute('data-export-reason') || '',
+                processedRows: rows.length,
+                tables,
+            }, null, 2);
+        }
+
+        return target.textContent || '';
+    };
+
+    const downloadValue = (button) => {
+        if (button.disabled) return;
+        const value = exportValue(button);
+        const empty = button.getAttribute('data-export-empty') || 'No result to export';
+        if (!value.trim()) {
+            setExportStatus(button, empty, false);
+            return;
+        }
+
+        try {
+            const blob = new Blob([value], {
+                type: button.getAttribute('data-export-mime') || 'text/plain;charset=utf-8',
+            });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = button.getAttribute('data-export-filename') || 'grpc-toolset-export.txt';
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            window.setTimeout(() => URL.revokeObjectURL(url), 0);
+            setExportStatus(button, button.getAttribute('data-export-success') || 'Downloaded', true);
+        } catch (_) {
+            setExportStatus(button, button.getAttribute('data-export-failure') || 'Download failed', false);
+        }
+    };
+
     document.addEventListener('click', (event) => {
         const target = event.target instanceof Element ? event.target : null;
+        const exportButton = target ? target.closest('[data-export-target]') : null;
+        if (exportButton) {
+            event.preventDefault();
+            downloadValue(exportButton);
+            return;
+        }
         const button = target ? target.closest('[data-copy-target]') : null;
         if (!button) return;
         event.preventDefault();
