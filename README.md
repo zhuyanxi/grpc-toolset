@@ -20,6 +20,7 @@ No proto file is required. Paste a hex or base64 payload and reconstruct its fie
   - length-delimited -> `string` / `bytes` / nested messages / packed repeated fields;
 - Recursively expands nested messages and groups heuristically, with field paths such as `3.1` and absolute byte offsets;
 - Outputs a raw-byte hexdump for byte-level comparison with packet captures.
+- Downloads the current hexdump, base64, and field rows locally; partial field exports include completeness metadata.
 
 ### Path 2: Schema serialization and deserialization (`/schema`)
 
@@ -28,6 +29,7 @@ Paste `.proto` source, **compile it in memory (no protoc required)**, and conver
 - Deserialization: `bytes -> structured fields -> JSON`, including field names, enum names, nested messages, `repeated` / `map` / `oneof`, and unknown field numbers;
 - Serialization: `JSON -> bytes`, with hex and base64 output plus a field structure view;
 - Click a message in the message list to fill the target message name.
+- Downloads complete JSON, hex, base64, and field rows locally; incomplete raw outputs are not offered as complete files.
 
 ## Running
 

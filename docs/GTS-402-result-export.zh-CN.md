@@ -3,12 +3,19 @@
 | 字段 | 内容 |
 | --- | --- |
 | Issue type | Story |
-| Status | TODO，待需求证据 |
+| Status | approved |
 | Epic | 证据驱动的产品扩展（[现有 backlog](JIRA_STORIES.zh-CN.md)） |
 | Priority | P2 候选；扩展排序：中（2/3） |
 | 建议工作量 | 5 SP，排期前校准 |
 | Labels | `export`, `ux`, `privacy`, `i18n` |
 | 依赖 | GTS-204 结果复制；GTS-103 资源预算；扩展需求证据 |
+
+**当前实现**
+
+- `/wire` 支持下载 hexdump、base64 和跨帧字段表 JSON；`/schema` 支持下载反序列化 JSON、序列化 hex/base64 及字段表 JSON。
+- 所有文件由浏览器根据当前结果生成，使用固定文件名，不额外提交输入、不创建服务端文件或站内历史。
+- 被截断的 JSON/hex/base64 下载不可用；部分字段表以 `complete: false`、原因和处理行数包装。
+- 下载按钮提供中英文状态和导出前敏感数据提示。
 
 **用户故事**
 

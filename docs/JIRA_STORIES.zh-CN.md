@@ -497,12 +497,12 @@
 | 字段 | 内容 |
 | --- | --- |
 | Issue type | Story |
-| Status | TODO |
+| Status | approved |
 | Epic | 证据驱动的产品扩展 |
 | Priority | P2 |
 | 建议工作量 | 5 SP |
-| Labels | `export`, `ux`, `privacy`, `discovery-required` |
-| 依赖 | GTS-204；需求证据 |
+| Labels | `export`, `ux`, `privacy`, `i18n` |
+| 依赖 | GTS-103、GTS-204、GTS-301 |
 
 **用户故事**
 
