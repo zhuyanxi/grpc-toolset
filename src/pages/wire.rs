@@ -363,60 +363,64 @@ async fn wire_result(
                 <div class="sect">
                     <div class="output-head">
                         <p class="sect-label">(language.text("原始字节 / hexdump", "Raw bytes / hexdump"))</p>
-                        copy_button(
-                            target: "wire-raw-bytes",
-                            chinese_label: "复制",
-                            english_label: "Copy",
-                            language: language,
-                        )
-                        download_button(
-                            target: "wire-raw-bytes",
-                            filename: "grpc-toolset-wire-hexdump.txt",
-                            mime_type: "text/plain;charset=utf-8",
-                            format: "text",
-                            chinese_label: "下载",
-                            english_label: "Download",
-                            disabled: !dump_available || !dump_complete,
-                            complete: dump_complete,
-                            reason: if !dump_available {
-                                language.text("没有原始字节可导出", "No raw bytes to export").to_owned()
-                            } else if !dump_complete {
-                                language.text("hexdump 已截断，不能按完整结果导出。", "The hexdump is truncated and cannot be exported as a complete result.").to_owned()
-                            } else {
-                                String::new()
-                            },
-                            language: language,
-                        )
+                        <div class="panel-actions">
+                            copy_button(
+                                target: "wire-raw-bytes",
+                                chinese_label: "复制",
+                                english_label: "Copy",
+                                language: language,
+                            )
+                            download_button(
+                                target: "wire-raw-bytes",
+                                filename: "grpc-toolset-wire-hexdump.txt",
+                                mime_type: "text/plain;charset=utf-8",
+                                format: "text",
+                                chinese_label: "下载",
+                                english_label: "Download",
+                                disabled: !dump_available || !dump_complete,
+                                complete: dump_complete,
+                                reason: if !dump_available {
+                                    language.text("没有原始字节可导出", "No raw bytes to export").to_owned()
+                                } else if !dump_complete {
+                                    language.text("hexdump 已截断，不能按完整结果导出。", "The hexdump is truncated and cannot be exported as a complete result.").to_owned()
+                                } else {
+                                    String::new()
+                                },
+                                language: language,
+                            )
+                        </div>
                     </div>
                     <pre id="wire-raw-bytes" class="dump">(dump)</pre>
                 </div>
                 <div class="sect">
                     <div class="output-head">
                         <p class="sect-label">"base64"</p>
-                        copy_button(
-                            target: "wire-base64",
-                            chinese_label: "复制",
-                            english_label: "Copy",
-                            language: language,
-                        )
-                        download_button(
-                            target: "wire-base64",
-                            filename: "grpc-toolset-wire-base64.txt",
-                            mime_type: "text/plain;charset=utf-8",
-                            format: "text",
-                            chinese_label: "下载",
-                            english_label: "Download",
-                            disabled: !base64_available || !base64_complete,
-                            complete: base64_complete,
-                            reason: if !base64_available {
-                                language.text("没有 base64 结果可导出", "No base64 result to export").to_owned()
-                            } else if !base64_complete {
-                                language.text("base64 已截断，不能按完整结果导出。", "The base64 output is truncated and cannot be exported as a complete result.").to_owned()
-                            } else {
-                                String::new()
-                            },
-                            language: language,
-                        )
+                        <div class="panel-actions">
+                            copy_button(
+                                target: "wire-base64",
+                                chinese_label: "复制",
+                                english_label: "Copy",
+                                language: language,
+                            )
+                            download_button(
+                                target: "wire-base64",
+                                filename: "grpc-toolset-wire-base64.txt",
+                                mime_type: "text/plain;charset=utf-8",
+                                format: "text",
+                                chinese_label: "下载",
+                                english_label: "Download",
+                                disabled: !base64_available || !base64_complete,
+                                complete: base64_complete,
+                                reason: if !base64_available {
+                                    language.text("没有 base64 结果可导出", "No base64 result to export").to_owned()
+                                } else if !base64_complete {
+                                    language.text("base64 已截断，不能按完整结果导出。", "The base64 output is truncated and cannot be exported as a complete result.").to_owned()
+                                } else {
+                                    String::new()
+                                },
+                                language: language,
+                            )
+                        </div>
                     </div>
                     <pre id="wire-base64" class="dump">(base64)</pre>
                 </div>

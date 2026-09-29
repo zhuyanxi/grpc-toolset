@@ -21,6 +21,16 @@ async function readDownloadText(download) {
   return Buffer.concat(chunks).toString('utf8');
 }
 
+async function expectCopyAndDownloadAdjacent(page, copySelector, downloadSelector) {
+  const gap = await page.evaluate(([copySelector, downloadSelector]) => {
+    const copy = document.querySelector(copySelector)?.getBoundingClientRect();
+    const download = document.querySelector(downloadSelector)?.getBoundingClientRect();
+    return copy && download ? download.left - copy.right : Number.POSITIVE_INFINITY;
+  }, [copySelector, downloadSelector]);
+  expect(gap).toBeGreaterThanOrEqual(0);
+  expect(gap).toBeLessThan(32);
+}
+
 function grpcFrame(payload, compressed) {
   const header = Buffer.alloc(5);
   header[0] = compressed ? 1 : 0;
@@ -71,6 +81,11 @@ test.describe('GTS-301 core browser regressions', () => {
     await page.goto('/wire?lang=en&example=1');
     await expect(page.locator('#wire-result-content .result-state')).toContainText('Decode complete');
     await expect(page.locator('#wire-result-content')).toContainText('Downloads are generated locally in your browser');
+    await expectCopyAndDownloadAdjacent(
+      page,
+      '[data-copy-target="wire-raw-bytes"]',
+      '[data-export-target="wire-raw-bytes"]',
+    );
     await expect(page.locator('#wire-result-content')).toHaveAttribute('aria-live', 'polite');
     await expect(page.locator('#wire-input')).toHaveAttribute(
       'aria-describedby',
@@ -262,6 +277,11 @@ test.describe('GTS-301 core browser regressions', () => {
     await page.goto('/schema?lang=en');
     await expect(page.locator('#schema-decode-result .result-state')).toContainText('Deserialization complete');
     await expect(page.locator('#schema-decode-result')).toContainText('Downloads are generated locally in your browser');
+    await expectCopyAndDownloadAdjacent(
+      page,
+      '[data-copy-target="schema-decode-json"]',
+      '[data-export-target="schema-decode-json"]',
+    );
 
     const [jsonDownload] = await Promise.all([
       page.waitForEvent('download'),

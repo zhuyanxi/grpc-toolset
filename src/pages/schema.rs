@@ -457,24 +457,26 @@ async fn decode_result(
                 <div class="sect">
                     <div class="output-head">
                         <p class="sect-label">"JSON"</p>
-                        copy_button(
-                            target: "schema-decode-json",
-                            chinese_label: "复制",
-                            english_label: "Copy",
-                            language: language,
-                        )
-                        download_button(
-                            target: "schema-decode-json",
-                            filename: "grpc-toolset-schema-decode.json",
-                            mime_type: "application/json;charset=utf-8",
-                            format: "text",
-                            chinese_label: "下载 JSON",
-                            english_label: "Download JSON",
-                            disabled: !json_complete || json.is_empty(),
-                            complete: json_complete,
-                            reason: json_export_reason.clone(),
-                            language: language,
-                        )
+                        <div class="panel-actions">
+                            copy_button(
+                                target: "schema-decode-json",
+                                chinese_label: "复制",
+                                english_label: "Copy",
+                                language: language,
+                            )
+                            download_button(
+                                target: "schema-decode-json",
+                                filename: "grpc-toolset-schema-decode.json",
+                                mime_type: "application/json;charset=utf-8",
+                                format: "text",
+                                chinese_label: "下载 JSON",
+                                english_label: "Download JSON",
+                                disabled: !json_complete || json.is_empty(),
+                                complete: json_complete,
+                                reason: json_export_reason.clone(),
+                                language: language,
+                            )
+                        </div>
                     </div>
                     <pre id="schema-decode-json" class="json">(json)</pre>
                 </div>
@@ -609,48 +611,52 @@ async fn encode_result(
                 <div class="sect">
                     <div class="output-head">
                         <p class="sect-label">"hex"</p>
-                        copy_button(
-                            target: "schema-encode-hex",
-                            chinese_label: "复制",
-                            english_label: "Copy",
-                            language: language,
-                        )
-                        download_button(
-                            target: "schema-encode-hex",
-                            filename: "grpc-toolset-schema-encode.hex",
-                            mime_type: "text/plain;charset=utf-8",
-                            format: "text",
-                            chinese_label: "下载 hex",
-                            english_label: "Download hex",
-                            disabled: !hex_complete || encoded_bytes == 0,
-                            complete: hex_complete,
-                            reason: hex_export_reason.clone(),
-                            language: language,
-                        )
+                        <div class="panel-actions">
+                            copy_button(
+                                target: "schema-encode-hex",
+                                chinese_label: "复制",
+                                english_label: "Copy",
+                                language: language,
+                            )
+                            download_button(
+                                target: "schema-encode-hex",
+                                filename: "grpc-toolset-schema-encode.hex",
+                                mime_type: "text/plain;charset=utf-8",
+                                format: "text",
+                                chinese_label: "下载 hex",
+                                english_label: "Download hex",
+                                disabled: !hex_complete || encoded_bytes == 0,
+                                complete: hex_complete,
+                                reason: hex_export_reason.clone(),
+                                language: language,
+                            )
+                        </div>
                     </div>
                     <pre id="schema-encode-hex" class="dump">(hex)</pre>
                 </div>
                 <div class="sect">
                     <div class="output-head">
                         <p class="sect-label">"base64"</p>
-                        copy_button(
-                            target: "schema-encode-base64",
-                            chinese_label: "复制",
-                            english_label: "Copy",
-                            language: language,
-                        )
-                        download_button(
-                            target: "schema-encode-base64",
-                            filename: "grpc-toolset-schema-encode-base64.txt",
-                            mime_type: "text/plain;charset=utf-8",
-                            format: "text",
-                            chinese_label: "下载",
-                            english_label: "Download",
-                            disabled: !base64_complete || encoded_bytes == 0,
-                            complete: base64_complete,
-                            reason: base64_export_reason.clone(),
-                            language: language,
-                        )
+                        <div class="panel-actions">
+                            copy_button(
+                                target: "schema-encode-base64",
+                                chinese_label: "复制",
+                                english_label: "Copy",
+                                language: language,
+                            )
+                            download_button(
+                                target: "schema-encode-base64",
+                                filename: "grpc-toolset-schema-encode-base64.txt",
+                                mime_type: "text/plain;charset=utf-8",
+                                format: "text",
+                                chinese_label: "下载",
+                                english_label: "Download",
+                                disabled: !base64_complete || encoded_bytes == 0,
+                                complete: base64_complete,
+                                reason: base64_export_reason.clone(),
+                                language: language,
+                            )
+                        </div>
                     </div>
                     <pre id="schema-encode-base64" class="dump">(base64)</pre>
                 </div>
