@@ -271,6 +271,69 @@ test.describe('GTS-301 core browser regressions', () => {
     expect(partial.reason).toContain('Result limited');
   });
 
+  test('compiles and uses a temporary multi-file Schema workspace', async ({ page }) => {
+    await page.goto('/schema?lang=en');
+    await page.locator('#schema-entry-file').fill('main.proto');
+    await page.locator('#schema-src').fill([
+      'syntax = "proto3";',
+      'package fixture;',
+      'import "models/child.proto";',
+      'message Envelope { Child child = 1; }',
+    ].join('\n'));
+    await page.locator('#schema-add-file').click();
+    await page.locator('#schema-file-2-name').fill('models/child.proto');
+    await page.locator('#schema-file-2-source').fill([
+      'syntax = "proto3";',
+      'package fixture;',
+      'message Child { string name = 1; }',
+    ].join('\n'));
+    await page.locator('#schema-add-file').click();
+    await expect(page.locator('#schema-file-3-name')).toBeVisible();
+    await page.locator('#schema-add-file').click();
+    await expect(page.locator('#schema-file-4-name')).toBeVisible();
+    await expect(page.locator('#schema-add-file')).toHaveCount(0);
+    await page.locator('#schema-remove-file-4').click();
+    await page.locator('#schema-remove-file-3').click();
+    await expect(page.locator('#schema-file-3-name')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Apply schema' }).click();
+    await expect(page.locator('#schema-apply-result')).toContainText('Schema applied');
+    await expect(page.locator('#schema-apply-result .msgpick'))
+      .toContainText('fixture.Envelope');
+    await expect(page.locator('#schema-apply-result .msgpick'))
+      .toContainText('fixture.Child');
+
+    await page.getByRole('button', { name: 'fixture.Envelope', exact: true }).click();
+    await page.locator('#schema-payload').fill('0a 05 0a 03 62 6f 62');
+    await submitWithShortcut(page.locator('#schema-payload'));
+    await expect(page.locator('#schema-decode-result .result-state'))
+      .toContainText('Deserialization complete');
+    await expect(page.locator('#schema-decode-json')).toContainText('bob');
+
+    await page.locator('#schema-json').fill('{"child":{"name":"alice"}}');
+    await submitWithShortcut(page.locator('#schema-json'));
+    await expect(page.locator('#schema-encode-result .result-state'))
+      .toContainText('Serialization complete');
+    await expect(page.locator('#schema-encode-hex')).not.toBeEmpty();
+
+    for (const width of VIEWPORTS) {
+      await expectNoHorizontalOverflow(page, width);
+    }
+
+    await page.locator('#schema-remove-file-2').click();
+    await expect(page.locator('#schema-file-2-name')).toHaveCount(0);
+    await page.locator('#schema-add-file').click();
+    await page.locator('#schema-file-2-name').fill('../child.proto');
+    await page.locator('#schema-file-2-source').fill('syntax = "proto3";');
+    await page.getByRole('button', { name: 'Apply schema' }).click();
+    await expect(page.locator('#schema-apply-result [role="alert"]')).toBeVisible();
+    await expect(page.locator('#schema-apply-result code'))
+      .toContainText('normalized relative .proto paths');
+
+    await page.reload();
+    await expect(page.locator('#schema-entry-file')).toHaveValue('schema.proto');
+    await expect(page.locator('#schema-file-2-name')).toHaveCount(0);
+  });
+
   test('exports schema JSON, hex, base64 and field rows', async ({ page }) => {
     const requests = [];
     page.on('request', (request) => requests.push(request.url()));
