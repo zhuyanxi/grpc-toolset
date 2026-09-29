@@ -38,6 +38,13 @@ function grpcFrame(payload, compressed) {
   return Buffer.concat([header, payload]);
 }
 
+function grpcWebFrame(flag, payload) {
+  const header = Buffer.alloc(5);
+  header[0] = flag;
+  header.writeUInt32BE(payload.length, 1);
+  return Buffer.concat([header, payload]);
+}
+
 function toHex(bytes) {
   return [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join(' ');
 }
@@ -159,6 +166,98 @@ test.describe('GTS-301 core browser regressions', () => {
     await expect(page.locator('#wire-result-content')).toContainText('hello');
 
     await expectNoHorizontalOverflow(page, 390);
+  });
+
+  test('inspects gRPC-Web Binary and chunked Text trailers safely', async ({ page }) => {
+    const firstMessage = Buffer.from([0x0a, 0x03, 0x6f, 0x6e, 0x65]);
+    const secondMessage = Buffer.from([0x0a, 0x03, 0x74, 0x77, 0x6f]);
+    const trailer = Buffer.from('grpc-status: 0\r\nauthorization: private-value\r\n');
+    const binaryBody = Buffer.concat([
+      grpcWebFrame(0x00, firstMessage),
+      grpcWebFrame(0x00, secondMessage),
+      grpcWebFrame(0x80, trailer),
+    ]);
+
+    await page.goto('/wire?lang=en');
+    await page.locator('#wire-frame').selectOption('grpc-web-binary');
+    await page.locator('#wire-input').fill(toHex(binaryBody));
+    await page.getByRole('button', { name: 'Decode payload' }).click();
+
+    let frames = page.locator('#wire-result-content .frame-block');
+    await expect(page.locator('#wire-result-content')).toContainText('gRPC-Web Binary');
+    await expect(page.locator('#wire-result-content')).toContainText('gRPC-Web Binary');
+    await expect(frames).toHaveCount(3);
+    await expect(frames.nth(0)).toContainText('one');
+    await expect(frames.nth(1)).toContainText('two');
+    await expect(frames.nth(2)).toContainText('gRPC-Web trailer frame');
+    await expect(frames.nth(2)).toContainText('grpc-status');
+    await expect(frames.nth(2)).toContainText('authorization');
+    await expect(frames.nth(2)).toContainText('value hidden');
+    await expect(page.locator('#wire-result-content')).not.toContainText('private-value');
+    await expect(page.locator('#wire-raw-bytes')).not.toContainText('authorization');
+    await expect(page.locator('#wire-base64')).toHaveText(
+      Buffer.concat([
+        grpcWebFrame(0x00, firstMessage),
+        grpcWebFrame(0x00, secondMessage),
+      ]).toString('base64'),
+    );
+    await expect(page.locator('#wire-result-content .ftable')).toHaveCount(2);
+
+    const textChunks = [
+      binaryBody.subarray(0, 7),
+      binaryBody.subarray(7, 21),
+      binaryBody.subarray(21),
+    ].map((chunk) => chunk.toString('base64')).join('');
+    await page.goto('/wire?lang=en');
+    await page.locator('#wire-frame').selectOption('grpc-web-text');
+    await expect(page.locator('#wire-enc')).toHaveCount(0);
+    await page.locator('#wire-input').fill(textChunks);
+    await page.getByRole('button', { name: 'Decode payload' }).click();
+
+    frames = page.locator('#wire-result-content .frame-block');
+    await expect(page.locator('#wire-result-content')).toContainText('gRPC-Web Text');
+    await expect(page.locator('#wire-result-content')).toContainText('gRPC-Web Text');
+    await expect(frames).toHaveCount(3);
+    await expect(frames.nth(0)).toContainText('one');
+    await expect(frames.nth(1)).toContainText('two');
+    await expect(frames.nth(2)).toContainText('grpc-status');
+    await expect(page.locator('#wire-result-content')).not.toContainText('private-value');
+
+    for (const width of VIEWPORTS) {
+      await expectNoHorizontalOverflow(page, width);
+      await expect(page.locator('.trailer-summary')).toBeVisible();
+    }
+
+    await page.locator('#wire-input').fill('abcde=');
+    await page.getByRole('button', { name: 'Decode payload' }).click();
+    await expect(page.locator('#wire-result-content [role="alert"]')).toContainText('base64');
+    await expect(page.locator('#wire-result-content')).not.toContainText('abcde=');
+  });
+
+  test('limits gRPC-Web trailer rows without exposing values', async ({ page }) => {
+    test.skip(
+      process.env.GRPC_TOOLSET_LIMIT_TRAILER_LINES !== '1',
+      'Run with GRPC_TOOLSET_LIMIT_TRAILER_LINES=1 to force the trailer-line budget',
+    );
+
+    const data = grpcWebFrame(0x00, Buffer.from([0x0a, 0x01, 0x78]));
+    const trailer = grpcWebFrame(
+      0x80,
+      Buffer.from('grpc-status: 0\r\nauthorization: private-value\r\n'),
+    );
+    await page.goto('/wire?lang=en');
+    await page.locator('#wire-frame').selectOption('grpc-web-binary');
+    await page.locator('#wire-input').fill(toHex(Buffer.concat([data, trailer])));
+    await page.getByRole('button', { name: 'Decode payload' }).click();
+
+    await expect(page.locator('#wire-result-content .result-state'))
+      .toContainText('partially shown');
+    const trailerFrame = page.locator('#wire-result-content .frame-block').nth(1);
+    const trailerView = trailerFrame.locator('.trailer-summary');
+    await expect(trailerView).toContainText('grpc-status');
+    await expect(trailerFrame).toContainText('trailer line count');
+    await expect(trailerView.locator('dl.kv > div')).toHaveCount(1);
+    await expect(trailerView).not.toContainText('private-value');
   });
 
   test('exports wire results locally and wraps partial field rows', async ({ page }) => {
