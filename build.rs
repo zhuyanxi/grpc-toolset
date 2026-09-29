@@ -7,6 +7,9 @@ use std::{
 use sha2::Digest;
 
 fn main() {
+    println!("cargo:rerun-if-changed=Cargo.toml");
+    println!("cargo:rerun-if-changed=Cargo.lock");
+
     let runtime_script = find_runtime_script();
     println!("cargo:rerun-if-changed={}", runtime_script.display());
 
