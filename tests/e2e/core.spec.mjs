@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { gzipSync } from 'node:zlib';
 
 const VIEWPORTS = [1440, 1018, 390];
 
@@ -11,6 +12,17 @@ async function expectNoHorizontalOverflow(page, width) {
 
 async function submitWithShortcut(locator) {
   await locator.press('ControlOrMeta+Enter');
+}
+
+function grpcFrame(payload, compressed) {
+  const header = Buffer.alloc(5);
+  header[0] = compressed ? 1 : 0;
+  header.writeUInt32BE(payload.length, 1);
+  return Buffer.concat([header, payload]);
+}
+
+function toHex(bytes) {
+  return [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join(' ');
 }
 
 test.describe('GTS-301 core browser regressions', () => {
@@ -92,6 +104,38 @@ test.describe('GTS-301 core browser regressions', () => {
     await page.getByRole('button', { name: '解析载荷' }).click();
     await expect(page.locator('#wire-result-content .result-state')).toContainText('解析完成');
     await expect(page.getByText('正在提交…')).toHaveCount(0);
+  });
+
+  test('decompresses gzip frames only after explicit selection', async ({ page }) => {
+    const message = Buffer.from([0x0a, 0x05, 0x68, 0x65, 0x6c, 0x6c, 0x6f]);
+    const compressedFrame = grpcFrame(gzipSync(message), true);
+    const identityFrame = grpcFrame(message, false);
+    const input = toHex(Buffer.concat([compressedFrame, identityFrame]));
+
+    await page.goto('/wire?lang=en');
+    await page.locator('#wire-frame').selectOption('framed');
+    await page.locator('#wire-input').fill(input);
+    await page.getByRole('button', { name: 'Decode payload' }).click();
+
+    const frames = page.locator('#wire-result-content .frame-block');
+    await expect(frames).toHaveCount(2);
+    await expect(frames.nth(0).getByRole('alert')).toContainText('select gzip');
+    await expect(frames.nth(0)).not.toContainText('hello');
+    await expect(frames.nth(1)).toContainText('hello');
+
+    await page.locator('#wire-compression').selectOption('gzip');
+    await expect(frames.nth(0)).toContainText('gzip decompressed');
+    await expect(frames.nth(0)).toContainText('hello');
+    await expect(frames.nth(1)).toContainText('hello');
+
+    await page.goto('/wire?lang=zh');
+    await page.locator('#wire-compression').selectOption('gzip');
+    await page.locator('#wire-input').fill(toHex(compressedFrame));
+    await page.getByRole('button', { name: '解析载荷' }).click();
+    await expect(page.locator('#wire-result-content')).toContainText('gzip 解压完成');
+    await expect(page.locator('#wire-result-content')).toContainText('hello');
+
+    await expectNoHorizontalOverflow(page, 390);
   });
 
   test('covers schema apply, decode, encode, ARIA errors, and copy outputs', async ({

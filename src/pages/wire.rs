@@ -30,6 +30,8 @@ struct FrameOut {
     index: usize,
     offset: usize,
     compressed: bool,
+    decompressed_bytes: Option<usize>,
+    limit_reached: bool,
     declared: u32,
     actual: usize,
     problem_text: String,
@@ -70,6 +72,7 @@ async fn wire_page(cx: &Cx) -> Result<impl View> {
     let committed = signal(cx, move || initial_committed.clone());
     let encoding = signal(cx, || "auto".to_owned());
     let framing = signal(cx, || "auto".to_owned());
+    let compression = signal(cx, || "identity".to_owned());
 
     Ok(view! {
         <div class="page-head">
@@ -161,6 +164,23 @@ async fn wire_page(cx: &Cx) -> Result<impl View> {
                         </div>
                     </div>
 
+                    <div class="field">
+                        <label class="label" for="wire-compression">(language.text("压缩编码", "Message encoding"))</label>
+                        <select
+                            id="wire-compression"
+                            class="select"
+                            :value=$(compression.get())
+                            @change=$(|e: Event| compression.set(e.target.value))
+                        >
+                            <option value="identity">(language.text("identity（不解压）", "identity (no decompression)"))</option>
+                            <option value="gzip">"gzip"</option>
+                        </select>
+                        <span class="hint">(language.text(
+                            "仅对压缩标志为 1 的帧使用所选编码；不会自动猜测。",
+                            "The selected encoding applies only to frames with compression flag 1; it is never guessed."
+                        ))</span>
+                    </div>
+
                     <button
                         id="wire-submit"
                         class="btn btn-primary"
@@ -185,6 +205,7 @@ async fn wire_page(cx: &Cx) -> Result<impl View> {
                         payload: $(committed.get()),
                         encoding: $(encoding.get()),
                         framing: $(framing.get()),
+                        compression: $(compression.get()),
                     )
                 </div>
             </section>
@@ -198,6 +219,7 @@ async fn wire_result(
     payload: String,
     encoding: String,
     framing: String,
+    compression: String,
 ) -> Result<impl View> {
     let language = Language::from_code(&language);
     let mut phase = Phase::Idle;
@@ -209,7 +231,7 @@ async fn wire_result(
     let mut limit: Option<LimitReport> = None;
 
     if !payload.trim().is_empty() {
-        match analyze(&payload, &encoding, &framing, language) {
+        match analyze(&payload, &encoding, &framing, &compression, language) {
             Err(err) => {
                 phase = Phase::Failed;
                 error = err;
@@ -282,15 +304,10 @@ async fn wire_result(
                                 }
                                 <span>(format!("{} {}", language.text("嵌套深度", "Nesting depth"), out.depth))</span>
                             </div>
-                            if out.compressed {
+                            if let Some(decompressed_bytes) = out.decompressed_bytes {
                                 <div class="banner banner-info" role="status" aria-live="polite">
-                                    <div class="banner-title">(language.text("压缩帧未解压", "Compressed frame not decompressed"))</div>
-                                    <div>
-                                        (language.text(
-                                            "当前工具只标记压缩帧，不会自动解压；请先在工具外解压后再解析。",
-                                            "This tool marks compressed frames but does not decompress them; decompress externally before parsing."
-                                        ))
-                                    </div>
+                                    <div class="banner-title">(language.text("gzip 解压完成", "gzip decompressed"))</div>
+                                    <div>(format!("{} {}", decompressed_bytes, language.text("解压后字节", "decompressed bytes")))</div>
                                 </div>
                             }
                             if !out.error_text.is_empty() {
@@ -339,7 +356,9 @@ async fn wire_result(
 }
 
 fn frame_status(frame: &FrameOut, language: Language) -> String {
-    if !frame.error_text.is_empty() {
+    if frame.limit_reached {
+        language.text("已受限", "Limited").to_owned()
+    } else if !frame.error_text.is_empty() {
         language.text("解析出错", "Decode error").to_owned()
     } else if !frame.problem_text.is_empty() {
         language.text("帧不完整", "Incomplete frame").to_owned()
@@ -364,7 +383,13 @@ struct Output {
     limit: Option<LimitReport>,
 }
 
-fn analyze(input: &str, enc: &str, mode: &str, language: Language) -> Result<Output, String> {
+fn analyze(
+    input: &str,
+    enc: &str,
+    mode: &str,
+    compression: &str,
+    language: Language,
+) -> Result<Output, String> {
     let mut budget = ResourceBudget::configured();
     let encoding = codec::Encoding::parse(enc);
     let bytes = codec::decode_with_budget(input, encoding, language, &mut budget)?;
@@ -384,9 +409,41 @@ fn analyze(input: &str, enc: &str, mode: &str, language: Language) -> Result<Out
         let parsed = frame::parse_frames_with_budget(&bytes, language, &mut budget);
         let mut branch_limit = parsed.limit;
         for raw in parsed.frames {
-            let (rows, error, depth, message_limit) =
-                decode_message(&raw.payload, language, &mut budget);
+            let mut decompressed_payload = None;
+            let mut compression_error = None;
+            let mut decompression_limit = None;
+            if raw.compressed && raw.problem.is_none() {
+                if compression == "gzip" {
+                    match frame::decompress_gzip_with_budget(&raw.payload, &mut budget) {
+                        Ok(decoded) => decompressed_payload = Some(decoded),
+                        Err(error) => {
+                            decompression_limit = error.limit();
+                            compression_error = Some(error.message(language));
+                        }
+                    }
+                } else {
+                    compression_error = Some(
+                        language
+                            .text(
+                                "该帧标记为压缩；若 grpc-encoding 为 gzip，请显式选择 gzip。",
+                                "This frame is marked compressed; explicitly select gzip if grpc-encoding is gzip.",
+                            )
+                            .to_owned(),
+                    );
+                }
+            }
+
+            let can_decode = !raw.compressed || decompressed_payload.is_some();
+            let decoded_bytes = decompressed_payload
+                .as_deref()
+                .unwrap_or(raw.payload.as_slice());
+            let (rows, error, depth, message_limit) = if can_decode {
+                decode_message(decoded_bytes, language, &mut budget)
+            } else {
+                (Vec::new(), None, 0, None)
+            };
             branch_limit = branch_limit.or(message_limit);
+            branch_limit = branch_limit.or(decompression_limit);
             total_fields += rows.len();
             max_depth = max_depth.max(depth);
 
@@ -394,11 +451,13 @@ fn analyze(input: &str, enc: &str, mode: &str, language: Language) -> Result<Out
                 index: raw.index,
                 offset: raw.offset,
                 compressed: raw.compressed,
+                decompressed_bytes: decompressed_payload.as_ref().map(Vec::len),
+                limit_reached: decompression_limit.is_some() || message_limit.is_some(),
                 declared: raw.declared_len,
                 actual: raw.payload.len(),
                 problem_text: raw.problem.unwrap_or_default(),
                 rows,
-                error_text: error.unwrap_or_default(),
+                error_text: compression_error.or(error).unwrap_or_default(),
                 depth,
             });
         }
@@ -412,6 +471,8 @@ fn analyze(input: &str, enc: &str, mode: &str, language: Language) -> Result<Out
             index: 0,
             offset: 0,
             compressed: false,
+            decompressed_bytes: None,
+            limit_reached: false,
             declared: bytes.len() as u32,
             actual: bytes.len(),
             problem_text: String::new(),

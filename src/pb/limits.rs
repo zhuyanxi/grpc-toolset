@@ -9,6 +9,7 @@ use crate::i18n::Language;
 pub enum LimitKind {
     InputChars,
     PayloadBytes,
+    DecompressedBytes,
     SchemaChars,
     JsonChars,
     FieldBytes,
@@ -29,6 +30,9 @@ impl LimitKind {
         match self {
             Self::InputChars => language.text("输入字符数", "input characters"),
             Self::PayloadBytes => language.text("载荷字节数", "payload bytes"),
+            Self::DecompressedBytes => {
+                language.text("解压后载荷字节数", "decompressed payload bytes")
+            }
             Self::SchemaChars => language.text("Schema 字符数", "schema characters"),
             Self::JsonChars => language.text("JSON 字符数", "JSON characters"),
             Self::FieldBytes => language.text("单字段字节数", "field bytes"),
@@ -76,6 +80,8 @@ impl LimitReport {
 pub struct ResourceLimits {
     pub max_input_chars: usize,
     pub max_payload_bytes: usize,
+    pub max_decompressed_bytes: usize,
+    pub max_decompression_ratio: usize,
     pub max_field_bytes: usize,
     pub max_schema_chars: usize,
     pub max_json_chars: usize,
@@ -99,6 +105,14 @@ impl ResourceLimits {
             max_payload_bytes: env_usize(
                 "GRPC_TOOLSET_LIMIT_PAYLOAD_BYTES",
                 defaults.max_payload_bytes,
+            ),
+            max_decompressed_bytes: env_usize(
+                "GRPC_TOOLSET_LIMIT_DECOMPRESSED_BYTES",
+                defaults.max_decompressed_bytes,
+            ),
+            max_decompression_ratio: env_usize(
+                "GRPC_TOOLSET_LIMIT_DECOMPRESSION_RATIO",
+                defaults.max_decompression_ratio,
             ),
             max_field_bytes: env_usize("GRPC_TOOLSET_LIMIT_FIELD_BYTES", defaults.max_field_bytes),
             max_schema_chars: env_usize(
@@ -134,6 +148,8 @@ impl Default for ResourceLimits {
         Self {
             max_input_chars: 16 * 1024 * 1024,
             max_payload_bytes: 8 * 1024 * 1024,
+            max_decompressed_bytes: 8 * 1024 * 1024,
+            max_decompression_ratio: 1000,
             max_field_bytes: 64 * 1024,
             max_schema_chars: 256 * 1024,
             max_json_chars: 1024 * 1024,
@@ -156,6 +172,7 @@ pub struct ResourceBudget {
     limits: ResourceLimits,
     started: Instant,
     frames: usize,
+    decompressed_bytes: usize,
     fields: usize,
     rows: usize,
     rendered_chars: usize,
@@ -179,6 +196,7 @@ impl ResourceBudget {
             limits,
             started: Instant::now(),
             frames: 0,
+            decompressed_bytes: 0,
             fields: 0,
             rows: 0,
             rendered_chars: 0,
@@ -197,6 +215,8 @@ impl ResourceBudget {
         Self::new(ResourceLimits {
             max_input_chars: usize::MAX,
             max_payload_bytes: usize::MAX,
+            max_decompressed_bytes: usize::MAX,
+            max_decompression_ratio: usize::MAX,
             max_field_bytes: usize::MAX,
             max_schema_chars: usize::MAX,
             max_json_chars: usize::MAX,
@@ -316,6 +336,50 @@ impl ResourceBudget {
             ));
         }
         self.frames = observed;
+        Ok(())
+    }
+
+    pub fn decompressed_bytes_remaining(
+        &self,
+        compressed_bytes: usize,
+        frame_decompressed_bytes: usize,
+    ) -> usize {
+        let frame_ratio_limit =
+            compressed_bytes.saturating_mul(self.limits.max_decompression_ratio);
+        self.limits
+            .max_decompressed_bytes
+            .saturating_sub(self.decompressed_bytes)
+            .min(frame_ratio_limit.saturating_sub(frame_decompressed_bytes))
+    }
+
+    pub fn reserve_decompressed_bytes(
+        &mut self,
+        compressed_bytes: usize,
+        frame_decompressed_bytes: usize,
+        amount: usize,
+    ) -> Result<(), LimitReport> {
+        let total_observed = self.decompressed_bytes.saturating_add(amount);
+        if total_observed > self.limits.max_decompressed_bytes {
+            return Err(self.hit(
+                LimitKind::DecompressedBytes,
+                self.limits.max_decompressed_bytes,
+                total_observed,
+                self.decompressed_bytes,
+            ));
+        }
+
+        let ratio_limit = compressed_bytes.saturating_mul(self.limits.max_decompression_ratio);
+        let frame_observed = frame_decompressed_bytes.saturating_add(amount);
+        if frame_observed > ratio_limit {
+            return Err(self.hit(
+                LimitKind::DecompressedBytes,
+                ratio_limit,
+                frame_observed,
+                frame_decompressed_bytes,
+            ));
+        }
+
+        self.decompressed_bytes = total_observed;
         Ok(())
     }
 

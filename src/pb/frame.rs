@@ -2,7 +2,9 @@
 //!
 //! gRPC over HTTP/2 的每个消息前面有 5 字节前缀：
 //! `1 字节压缩标志 + 4 字节大端长度`，其后是 Message-Encoding 指定的压缩载荷
-//! （本工具只处理未压缩的 `identity` 帧，压缩帧会提示但不解压）。
+//! （处理 `identity` 帧；gzip 帧须显式选择算法并受解压资源预算限制）。
+
+use std::io::Read;
 
 use crate::{
     i18n::Language,
@@ -52,6 +54,63 @@ pub fn parse_frames(bytes: &[u8], language: Language) -> Vec<Frame> {
 pub struct FrameParseResult {
     pub frames: Vec<Frame>,
     pub limit: Option<LimitReport>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum GzipError {
+    InvalidData,
+    Limit(LimitReport),
+}
+
+impl GzipError {
+    pub fn message(&self, language: Language) -> String {
+        match self {
+            Self::InvalidData => language
+                .text(
+                    "gzip 数据无效、损坏或不完整，无法解压。",
+                    "The gzip data is invalid, corrupt, or incomplete and could not be decompressed.",
+                )
+                .to_owned(),
+            Self::Limit(report) => report.message(language),
+        }
+    }
+
+    pub fn limit(&self) -> Option<LimitReport> {
+        match self {
+            Self::InvalidData => None,
+            Self::Limit(report) => Some(*report),
+        }
+    }
+}
+
+/// 解压单帧 gzip 消息，并在逐块读取时遵守共享输出、膨胀比和时间预算。
+pub fn decompress_gzip_with_budget(
+    bytes: &[u8],
+    budget: &mut ResourceBudget,
+) -> Result<Vec<u8>, GzipError> {
+    let mut decoder = flate2::read::MultiGzDecoder::new(bytes);
+    let mut output = Vec::new();
+    let mut chunk = [0u8; 8192];
+
+    loop {
+        budget.checkpoint(1).map_err(GzipError::Limit)?;
+        let remaining = budget.decompressed_bytes_remaining(bytes.len(), output.len());
+        let read_capacity = remaining.saturating_add(1).min(chunk.len()).max(1);
+        let count = decoder
+            .read(&mut chunk[..read_capacity])
+            .map_err(|_| GzipError::InvalidData)?;
+        budget.checkpoint(1).map_err(GzipError::Limit)?;
+        if count == 0 {
+            break;
+        }
+
+        budget
+            .reserve_decompressed_bytes(bytes.len(), output.len(), count)
+            .map_err(GzipError::Limit)?;
+        output.extend_from_slice(&chunk[..count]);
+    }
+
+    Ok(output)
 }
 
 pub fn parse_frames_with_budget(
@@ -175,6 +234,14 @@ pub fn parse_frames_with_budget(
 mod tests {
     use super::*;
     use crate::pb::limits::{LimitKind, ResourceLimits};
+    use flate2::{Compression, write::GzEncoder};
+    use std::io::Write;
+
+    fn gzip(bytes: &[u8]) -> Vec<u8> {
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(bytes).expect("write gzip input");
+        encoder.finish().expect("finish gzip stream")
+    }
 
     #[test]
     fn limits_the_number_of_frames() {
@@ -191,5 +258,72 @@ mod tests {
             parsed.limit.expect("frame limit").kind,
             LimitKind::FrameCount
         );
+    }
+
+    #[test]
+    fn decompresses_gzip_payload() {
+        let expected = b"\x0a\x05hello";
+        let compressed = gzip(expected);
+        let mut limits = ResourceLimits::default();
+        limits.max_duration = None;
+        let mut budget = ResourceBudget::new(limits);
+
+        let decoded =
+            decompress_gzip_with_budget(&compressed, &mut budget).expect("valid gzip payload");
+
+        assert_eq!(decoded, expected);
+        assert!(!budget.is_limited());
+    }
+
+    #[test]
+    fn rejects_corrupt_gzip_payload() {
+        let mut compressed = gzip(b"payload");
+        let last = compressed.last_mut().expect("gzip trailer");
+        *last ^= 0xff;
+        let mut limits = ResourceLimits::default();
+        limits.max_duration = None;
+        let mut budget = ResourceBudget::new(limits);
+
+        let error =
+            decompress_gzip_with_budget(&compressed, &mut budget).expect_err("corrupt checksum");
+
+        assert_eq!(error, GzipError::InvalidData);
+    }
+
+    #[test]
+    fn caps_total_decompressed_bytes_across_frames() {
+        let compressed = gzip(b"123456");
+        let mut limits = ResourceLimits::default();
+        limits.max_decompressed_bytes = 10;
+        limits.max_decompression_ratio = usize::MAX;
+        limits.max_duration = None;
+        let mut budget = ResourceBudget::new(limits);
+
+        decompress_gzip_with_budget(&compressed, &mut budget).expect("first frame");
+        let error = decompress_gzip_with_budget(&compressed, &mut budget)
+            .expect_err("second frame exceeds shared budget");
+
+        assert_eq!(
+            error.limit().expect("decompressed-byte limit").kind,
+            LimitKind::DecompressedBytes
+        );
+        assert_eq!(error.limit().expect("decompressed-byte limit").processed, 6);
+    }
+
+    #[test]
+    fn caps_per_frame_decompression_ratio() {
+        let compressed = gzip(&[b'x'; 64]);
+        let mut limits = ResourceLimits::default();
+        limits.max_decompressed_bytes = usize::MAX;
+        limits.max_decompression_ratio = 1;
+        limits.max_duration = None;
+        let mut budget = ResourceBudget::new(limits);
+
+        let error = decompress_gzip_with_budget(&compressed, &mut budget)
+            .expect_err("expansion ratio should be limited");
+
+        let report = error.limit().expect("ratio limit");
+        assert_eq!(report.kind, LimitKind::DecompressedBytes);
+        assert_eq!(report.limit, compressed.len());
     }
 }

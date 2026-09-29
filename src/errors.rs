@@ -45,7 +45,11 @@ impl ActionableError {
             || haystack.contains("json mapping")
         {
             ErrorKind::JsonMapping
-        } else if detail.contains("压缩") || haystack.contains("compressed") {
+        } else if detail.contains("压缩")
+            || haystack.contains("compressed")
+            || haystack.contains("gzip")
+            || haystack.contains("decompress")
+        {
             ErrorKind::Compression
         } else if detail.contains("无效的线类型")
             || haystack.contains("invalid wire type")
@@ -88,9 +92,7 @@ impl ActionableError {
                 language.text("目标消息不存在", "Target message not found")
             }
             ErrorKind::JsonMapping => language.text("JSON 映射错误", "JSON mapping error"),
-            ErrorKind::Compression => {
-                language.text("压缩帧尚未解压", "Compressed frame not decompressed")
-            }
+            ErrorKind::Compression => language.text("压缩帧处理失败", "Compressed frame error"),
             ErrorKind::Unknown => language.text("无法处理输入", "Input could not be processed"),
         }
     }
@@ -130,8 +132,8 @@ impl ActionableError {
                 "The JSON syntax or field types do not match the current schema mapping.",
             ),
             ErrorKind::Compression => language.text(
-                "压缩标志只表示帧已压缩，当前工具不会自动解压。",
-                "The compression flag indicates compressed data; this tool does not decompress it.",
+                "压缩标志不包含算法信息；只有明确选择匹配的 gzip 才会解压。",
+                "The compression flag does not identify the algorithm; decompression requires explicitly selecting the matching gzip encoding.",
             ),
             ErrorKind::Unknown => language.text(
                 "底层解析没有生成可展示的完整结果。",
@@ -175,8 +177,8 @@ impl ActionableError {
                 "Check field names, enum values, numeric types, and repeated/map JSON shape.",
             ),
             ErrorKind::Compression => language.text(
-                "先在工具外解压，或确认当前输入是 identity 帧。",
-                "Decompress the payload externally or confirm that the frame is identity.",
+                "确认 gRPC 消息编码；若为 gzip，请选择 gzip 后重新解析。",
+                "Confirm the gRPC message encoding; select gzip and decode again if it uses gzip.",
             ),
             ErrorKind::Unknown => language.text(
                 "展开技术详情核对原因，修正输入后重新提交。",
