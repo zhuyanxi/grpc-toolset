@@ -3,7 +3,7 @@
 | 字段 | 内容 |
 | --- | --- |
 | Issue type | Story |
-| Status | TODO，待需求证据 |
+| Status | approved |
 | Epic | 证据驱动的产品扩展（[现有 backlog](JIRA_STORIES.zh-CN.md)） |
 | Priority | P2 候选；扩展排序：高（4/6） |
 | 建议工作量 | 8 SP，排期前校准 |
@@ -14,12 +14,12 @@
 
 作为只有 protoc 或 Buf 编译产物、没有可粘贴 `.proto` 源码的开发者，我希望导入 FileDescriptorSet 并选择其中的消息，以便继续使用现有的 protobuf/JSON 编解码。
 
-**当前基线与交付范围**
+**当前实现**
 
-- 当前 [schema.rs](../src/pb/schema.rs) 已从受限的多文件 `.proto` 工作区构建反射池；页面仍没有导入已编译 FileDescriptorSet 的入口。
-- `/schema` 增加明确的输入模式：粘贴 `.proto` 或提交完整的二进制 `FileDescriptorSet` 文件（可另支持 base64）；两种模式共享消息选择和双向编解码结果，不自动互相覆盖。
-- 仅解析用户显式提交的描述符集合；跨文件依赖必须包含在集合中，缺失依赖提示如何重新导出。文件选择不代表本地处理：提交后仍发送到当前服务端，不建立文件仓库。
-- 在解析前限制输入字节，在构造反射池和列出消息时限制工作量与输出；错误不回显描述符内可能包含的源码信息。
+- [schema.rs](../src/pb/schema.rs) 使用 `DescriptorPool::from_file_descriptor_set` 从提交的 FileDescriptorSet 构造反射池，并复用现有消息列表和动态编解码。
+- `/schema` 提供 `.proto` 工作区 / FileDescriptorSet 两种显式模式；文件在浏览器本地转为 Base64 草稿，只有点击 Apply 后才发送到服务端处理。
+- FileDescriptorSet 必须自包含依赖；不从磁盘、网络或 Buf Registry 获取文件，服务端不保存 descriptor 文件或历史。
+- 输入字节、descriptor 文件数、反射工作量和消息列表受现有资源预算限制；损坏、空集合、缺依赖和冲突定义使用不回显 descriptor 内容的错误。
 
 **建议 Sub-tasks**
 

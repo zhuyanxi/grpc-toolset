@@ -25,11 +25,12 @@
 
 ### 路径二 · 有 Schema 的序列化与反序列化（`/schema`）
 
-添加最多 4 个 `.proto` 文件并使用规范相对路径，**在内存中编译整个工作区（不需要 protoc）**，然后双向转换。import 只会查找已提交的工作区文件和内置 `google/protobuf/*` 标准库：
+添加最多 4 个使用规范相对路径的 `.proto` 文件，或导入二进制 FileDescriptorSet，**在内存中编译/加载 Schema（不需要 protoc）**，然后双向转换。源码 import 只会查找已提交的工作区文件和内置 `google/protobuf/*` 标准库：
 
 - 反序列化：`字节 → 结构化字段 → JSON`，还原字段名、枚举名、嵌套消息、`repeated` / `map` / `oneof`，并标出 schema 里不存在的未知字段号；
 - 序列化：`JSON → 字节`，输出 hex 与 base64，同时给出字段结构；
 - 点击消息列表即可填入目标消息名。
+- 没有 `.proto` 源码时，可导入 protoc 或 Buf build 生成的二进制 FileDescriptorSet。
 - 可在浏览器本地下载完整 JSON、hex、base64 和字段行；截断的原始输出不会伪装成完整文件。
 
 ## 运行
@@ -68,7 +69,7 @@ npm run test:e2e
 
 ### 数据处理与自托管
 
-点击提交操作后，载荷、`.proto` 源码和 JSON 会发送到服务端处理。应用没有账号、历史记录或服务端文件存储，但如果部署环境没有关闭请求正文采集，反向代理等基础设施仍可能记录正文。请勿提交密钥、PII、客户数据或未脱敏生产流量。请阅读站内[数据处理说明](/privacy?lang=zh)和[日志检查清单](docs/DATA_HANDLING.md)。
+点击提交操作后，载荷、`.proto` 源码、FileDescriptorSet 字节和 JSON 会发送到服务端处理。应用没有账号、历史记录或服务端文件存储，但如果部署环境没有关闭请求正文采集，反向代理等基础设施仍可能记录正文。请勿提交密钥、PII、客户数据或未脱敏生产流量。请阅读站内[数据处理说明](/privacy?lang=zh)和[日志检查清单](docs/DATA_HANDLING.md)。
 
 对于敏感数据，请在你控制的环境中运行 standalone 二进制：
 
@@ -86,6 +87,7 @@ HOST=127.0.0.1 PORT=8080 cargo run
 - 所有帧累计解压输出：`8 MiB`；单帧最大膨胀比：`1000:1`；
 - gRPC-Web trailer：每次请求最多 `64 KiB` 和 `256` 行头字段；
 - 单个 Schema 源码：`256 KiB` 字符；最多 4 个文件的总源码：`512 KiB` 字符；提交 JSON：`1 MiB` 字符；
+- FileDescriptorSet 输入：受 `8 MiB` 载荷上限和相同的 4 文件工作区上限约束；
 - 帧数量：`128`；解析字段和结果行：各 `4096`；嵌套深度：`12`；
 - 单个 length-delimited 字段预览：`64 KiB` 和 `4096` 个展示字符；
 - 结果行文本：`512 KiB`；hexdump 和 base64 输出：各 `256 KiB`；

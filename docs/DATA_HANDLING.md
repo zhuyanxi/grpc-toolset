@@ -4,7 +4,7 @@ This checklist is part of the public-beta data boundary for gRPC Toolset. It app
 
 ## User-facing boundary
 
-- Payloads, `.proto` source, and JSON are sent to the server only when the user submits an action.
+- Payloads, `.proto` source, FileDescriptorSet bytes, and JSON are sent to the server only when the user submits an action.
 - The application has no accounts, history, team workspace, or server-side file storage.
 - The application does not intentionally persist payloads, schemas, JSON, decoded field values, hexdumps, or encoded output.
 - Result downloads are generated locally from the displayed output and do not trigger another submission; downloaded files may still contain sensitive debugging data and must be handled securely.
@@ -50,7 +50,7 @@ For a public origin, set `GRPC_TOOLSET_PUBLIC_URL` and verify that the proxy sti
 
 ## 面向用户的边界
 
-- 载荷、`.proto` 源码和 JSON 仅在用户提交操作后发送到服务端。
+- 载荷、`.proto` 源码、FileDescriptorSet 字节和 JSON 仅在用户提交操作后发送到服务端。
 - 应用没有账号、历史记录、团队空间或服务端文件存储。
 - 应用不会主动持久化载荷、Schema、JSON、解析字段值、hexdump 或编码输出。
 - 结果下载由浏览器根据当前展示内容本地生成，不会再次提交；下载文件仍可能包含敏感调试数据，必须妥善保管。

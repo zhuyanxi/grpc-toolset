@@ -25,11 +25,12 @@ No proto file is required. Paste a hex or base64 payload and reconstruct its fie
 
 ### Path 2: Schema serialization and deserialization (`/schema`)
 
-Add up to four `.proto` files with normalized relative paths, **compile the workspace in memory (no protoc required)**, and convert in both directions. Imports resolve only within the submitted workspace and the built-in `google/protobuf/*` set:
+Add up to four `.proto` files with normalized relative paths or import a binary FileDescriptorSet, **compile/load the schema in memory (no protoc required)**, and convert in both directions. Source imports resolve only within the submitted workspace and the built-in `google/protobuf/*` set:
 
 - Deserialization: `bytes -> structured fields -> JSON`, including field names, enum names, nested messages, `repeated` / `map` / `oneof`, and unknown field numbers;
 - Serialization: `JSON -> bytes`, with hex and base64 output plus a field structure view;
 - Click a message in the message list to fill the target message name.
+- Import a binary FileDescriptorSet from protoc or Buf build output when source `.proto` files are unavailable.
 - Downloads complete JSON, hex, base64, and field rows locally; incomplete raw outputs are not offered as complete files.
 
 ## Running
@@ -68,7 +69,7 @@ The suite covers the wire and Schema workflows, localized navigation, live-regio
 
 ### Data processing and self-hosting
 
-Submitted payloads, `.proto` source, and JSON are sent to the server for processing when an action is submitted. The application has no accounts, history, or server-side file storage, but deployment infrastructure can still capture request bodies unless it is configured not to. Do not submit secrets, PII, customer data, or unsanitized production traffic. See the in-app [data processing guide](/privacy?lang=en) and the [logging checklist](docs/DATA_HANDLING.md).
+Submitted payloads, `.proto` source, FileDescriptorSet bytes, and JSON are sent to the server for processing when an action is submitted. The application has no accounts, history, or server-side file storage, but deployment infrastructure can still capture request bodies unless it is configured not to. Do not submit secrets, PII, customer data, or unsanitized production traffic. See the in-app [data processing guide](/privacy?lang=en) and the [logging checklist](docs/DATA_HANDLING.md).
 
 For sensitive data, run the standalone binary in an environment you control:
 
@@ -86,6 +87,7 @@ The web result paths use bounded product defaults so large or adversarial inputs
 - decompressed output across all frames: `8 MiB`; maximum per-frame expansion ratio: `1000:1`;
 - gRPC-Web trailers: `64 KiB` and `256` header lines per request;
 - each schema source: `256 KiB` characters; workspace total: `512 KiB` characters across up to 4 files; submitted JSON: `1 MiB` characters;
+- FileDescriptorSet input: bounded by the `8 MiB` payload limit and the same 4-file workspace limit;
 - frames: `128`; parsed fields and result rows: `4096` each; nesting depth: `12`;
 - one length-delimited field preview: `64 KiB` and `4096` display characters;
 - rendered row text: `512 KiB`; hexdump and base64 output: `256 KiB` each;
