@@ -1,5 +1,8 @@
 import { defineConfig } from '@playwright/test';
 
+const port = process.env.GRPC_TOOLSET_TEST_PORT || '1234';
+const baseURL = `http://127.0.0.1:${port}`;
+
 export default defineConfig({
   testDir: './tests/e2e',
   outputDir: 'target/playwright/test-results',
@@ -10,14 +13,17 @@ export default defineConfig({
   fullyParallel: false,
   reporter: process.env.CI ? 'line' : 'list',
   use: {
-    baseURL: 'http://127.0.0.1:1234',
+    baseURL,
     headless: true,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
   webServer: {
     command: 'cargo run',
-    url: 'http://127.0.0.1:1234/',
+    url: `${baseURL}/`,
+    env: {
+      PORT: port,
+    },
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
   },

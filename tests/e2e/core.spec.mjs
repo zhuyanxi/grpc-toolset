@@ -14,6 +14,13 @@ async function submitWithShortcut(locator) {
   await locator.press('ControlOrMeta+Enter');
 }
 
+async function readDownloadText(download) {
+  const stream = await download.createReadStream();
+  const chunks = [];
+  for await (const chunk of stream) chunks.push(chunk);
+  return Buffer.concat(chunks).toString('utf8');
+}
+
 function grpcFrame(payload, compressed) {
   const header = Buffer.alloc(5);
   header[0] = compressed ? 1 : 0;
@@ -59,10 +66,11 @@ test.describe('GTS-301 core browser regressions', () => {
     page,
   }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write'], {
-      origin: 'http://127.0.0.1:1234',
+      origin: `http://127.0.0.1:${process.env.GRPC_TOOLSET_TEST_PORT || '1234'}`,
     });
     await page.goto('/wire?lang=en&example=1');
     await expect(page.locator('#wire-result-content .result-state')).toContainText('Decode complete');
+    await expect(page.locator('#wire-result-content')).toContainText('Downloads are generated locally in your browser');
     await expect(page.locator('#wire-result-content')).toHaveAttribute('aria-live', 'polite');
     await expect(page.locator('#wire-input')).toHaveAttribute(
       'aria-describedby',
@@ -138,12 +146,181 @@ test.describe('GTS-301 core browser regressions', () => {
     await expectNoHorizontalOverflow(page, 390);
   });
 
+  test('exports wire results locally and wraps partial field rows', async ({ page }) => {
+    const requests = [];
+    page.on('request', (request) => requests.push(request.url()));
+    await page.goto('/wire?lang=en&example=1');
+    await expect(page.locator('#wire-result-content .result-state')).toContainText('Decode complete');
+
+    const requestCount = requests.length;
+    const [hexdumpDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.locator('[data-export-target="wire-raw-bytes"]').click(),
+    ]);
+    expect(hexdumpDownload.suggestedFilename()).toBe('grpc-toolset-wire-hexdump.txt');
+    expect(await readDownloadText(hexdumpDownload))
+      .toBe(await page.locator('#wire-raw-bytes').textContent());
+
+    const [base64Download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.locator('[data-export-target="wire-base64"]').click(),
+    ]);
+    expect(base64Download.suggestedFilename()).toBe('grpc-toolset-wire-base64.txt');
+    expect(await readDownloadText(base64Download))
+      .toBe(await page.locator('#wire-base64').textContent());
+
+    const fieldsButton = page.locator('[data-export-target="wire-result-content"]');
+    const [fieldsDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      fieldsButton.click(),
+    ]);
+    const fields = JSON.parse(await readDownloadText(fieldsDownload));
+    expect(Array.isArray(fields)).toBe(true);
+    expect(fields[0]).toMatchObject({ frameIndex: 0, Field: '1' });
+
+    await fieldsButton.evaluate((button) => {
+      button.dataset.exportComplete = 'false';
+      button.dataset.exportReason = 'Synthetic partial result';
+    });
+    const [partialDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      fieldsButton.click(),
+    ]);
+    const partial = JSON.parse(await readDownloadText(partialDownload));
+    expect(partial).toMatchObject({
+      complete: false,
+      reason: 'Synthetic partial result',
+      processedRows: fields.length,
+    });
+    expect(partial.tables[0].rows).toHaveLength(fields.length);
+    expect(requests).toHaveLength(requestCount);
+
+    for (const width of VIEWPORTS) {
+      await expectNoHorizontalOverflow(page, width);
+    }
+
+    await page.locator('#wire-input').fill('zz');
+    await page.getByRole('button', { name: 'Decode payload' }).click();
+    await expect(page.locator('#wire-result-content [role="alert"]')).toBeVisible();
+    await expect(page.locator('[data-export-target]')).toHaveCount(0);
+  });
+
+  test('disables truncated raw exports and wraps limited field rows', async ({ page }) => {
+    test.skip(
+      process.env.GRPC_TOOLSET_LIMIT_ROWS !== '1'
+        || process.env.GRPC_TOOLSET_LIMIT_BASE64_CHARS !== '8'
+        || process.env.GRPC_TOOLSET_LIMIT_HEXDUMP_CHARS !== '20',
+      'Run with row, base64 and hexdump budgets set to the documented test values',
+    );
+
+    await page.goto('/wire?lang=en&example=1');
+    await expect(page.locator('#wire-result-content .result-state')).toContainText('partially shown');
+    await expect(page.locator('[data-export-target="wire-raw-bytes"]')).toBeDisabled();
+    await expect(page.locator('#wire-raw-bytes-download-status')).toContainText('hexdump is truncated');
+    await expect(page.locator('[data-export-target="wire-base64"]')).toBeDisabled();
+    await expect(page.locator('#wire-base64-download-status')).toContainText('base64 output is truncated');
+
+    const fieldsButton = page.locator('[data-export-target="wire-result-content"]');
+    await expect(fieldsButton).toBeEnabled();
+    await expect(fieldsButton).toHaveAttribute('data-export-complete', 'false');
+    const [fieldsDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      fieldsButton.click(),
+    ]);
+    const partial = JSON.parse(await readDownloadText(fieldsDownload));
+    expect(partial).toMatchObject({ complete: false, processedRows: 1 });
+    expect(partial.reason).toContain('Result limited');
+  });
+
+  test('disables incomplete schema JSON export and wraps limited fields', async ({ page }) => {
+    test.skip(
+      process.env.GRPC_TOOLSET_LIMIT_JSON_CHARS !== '16',
+      'Run with GRPC_TOOLSET_LIMIT_JSON_CHARS=16 to force JSON truncation',
+    );
+
+    await page.goto('/schema?lang=en');
+    await expect(page.locator('#schema-decode-result .result-state')).toContainText('partially shown');
+    await expect(page.locator('[data-export-target="schema-decode-json"]')).toBeDisabled();
+    await expect(page.locator('#schema-decode-json-download-status'))
+      .toContainText('JSON output reached its limit');
+
+    const fieldsButton = page.locator('[data-export-target="schema-decode-result"]');
+    await expect(fieldsButton).toBeEnabled();
+    await expect(fieldsButton).toHaveAttribute('data-export-complete', 'false');
+    const [fieldsDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      fieldsButton.click(),
+    ]);
+    const partial = JSON.parse(await readDownloadText(fieldsDownload));
+    expect(partial).toMatchObject({ complete: false, processedRows: expect.any(Number) });
+    expect(partial.reason).toContain('Result limited');
+  });
+
+  test('exports schema JSON, hex, base64 and field rows', async ({ page }) => {
+    const requests = [];
+    page.on('request', (request) => requests.push(request.url()));
+    await page.goto('/schema?lang=en');
+    await expect(page.locator('#schema-decode-result .result-state')).toContainText('Deserialization complete');
+    await expect(page.locator('#schema-decode-result')).toContainText('Downloads are generated locally in your browser');
+
+    const [jsonDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.locator('[data-export-target="schema-decode-json"]').click(),
+    ]);
+    expect(jsonDownload.suggestedFilename()).toBe('grpc-toolset-schema-decode.json');
+    const jsonText = await readDownloadText(jsonDownload);
+    expect(JSON.parse(jsonText)).toEqual(JSON.parse(await page.locator('#schema-decode-json').textContent()));
+
+    const [decodeFieldsDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.locator('[data-export-target="schema-decode-result"]').click(),
+    ]);
+    const decodeFields = JSON.parse(await readDownloadText(decodeFieldsDownload));
+    expect(Array.isArray(decodeFields)).toBe(true);
+    expect(decodeFields[0]).toHaveProperty('Field');
+
+    await page.locator('#schema-json').fill('{"message":"encoded"}');
+    await submitWithShortcut(page.locator('#schema-json'));
+    await expect(page.locator('#schema-encode-result .result-state')).toContainText('Serialization complete');
+    const requestCount = requests.length;
+
+    const [hexDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.locator('[data-export-target="schema-encode-hex"]').click(),
+    ]);
+    expect(hexDownload.suggestedFilename()).toBe('grpc-toolset-schema-encode.hex');
+    expect(await readDownloadText(hexDownload))
+      .toBe(await page.locator('#schema-encode-hex').textContent());
+
+    const [base64Download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.locator('[data-export-target="schema-encode-base64"]').click(),
+    ]);
+    expect(base64Download.suggestedFilename()).toBe('grpc-toolset-schema-encode-base64.txt');
+    expect(await readDownloadText(base64Download))
+      .toBe(await page.locator('#schema-encode-base64').textContent());
+
+    const [encodeFieldsDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.locator('[data-export-target="schema-encode-result"]').click(),
+    ]);
+    expect(Array.isArray(JSON.parse(await readDownloadText(encodeFieldsDownload)))).toBe(true);
+    expect(requests).toHaveLength(requestCount);
+
+    await page.goto('/wire?lang=zh&example=1');
+    await expect(page.locator('#wire-result-content')).toContainText('下载文件在浏览器本地生成');
+
+    for (const width of VIEWPORTS) {
+      await expectNoHorizontalOverflow(page, width);
+    }
+  });
+
   test('covers schema apply, decode, encode, ARIA errors, and copy outputs', async ({
     context,
     page,
   }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write'], {
-      origin: 'http://127.0.0.1:1234',
+      origin: `http://127.0.0.1:${process.env.GRPC_TOOLSET_TEST_PORT || '1234'}`,
     });
     await page.goto('/schema?lang=en');
     await expect(page.locator('#schema-apply-result')).toContainText('Schema applied');
