@@ -12,6 +12,7 @@ The entire site is server-rendered in Rust. Interactions use Topcoat signals and
 No proto file is required. Paste a hex or base64 payload and reconstruct its fields from the protobuf wire format:
 
 - Automatically detects gRPC framing (`1-byte compression flag + 4-byte big-endian length`) and decodes each frame separately;
+- Inspects pasted gRPC-Web Binary/Text responses, separates data and trailer frames, and never displays trailer values;
 - Decompresses compressed frames with gzip only after explicit encoding selection, within bounded output and expansion-ratio budgets;
 - Shows **all candidate interpretations** for each field instead of guessing a single type:
   - varint -> `uint64` / `int64` / zigzag `sint64` / `uint32` / `bool`;
@@ -83,6 +84,7 @@ The web result paths use bounded product defaults so large or adversarial inputs
 
 - decoded payload: `8 MiB`; submitted text: `16 MiB` characters;
 - decompressed output across all frames: `8 MiB`; maximum per-frame expansion ratio: `1000:1`;
+- gRPC-Web trailers: `64 KiB` and `256` header lines per request;
 - each schema source: `256 KiB` characters; workspace total: `512 KiB` characters across up to 4 files; submitted JSON: `1 MiB` characters;
 - frames: `128`; parsed fields and result rows: `4096` each; nesting depth: `12`;
 - one length-delimited field preview: `64 KiB` and `4096` display characters;
@@ -91,7 +93,7 @@ The web result paths use bounded product defaults so large or adversarial inputs
 
 When a budget is reached, parsing stops expanding, already processed rows remain visible, and the UI shows a bilingual limit notice with the processed scope and next step. JSON is never shown as an incomplete document. The time budget is cooperative: synchronous schema compiler and reflection-library calls are not forcibly interrupted in the middle of a call.
 
-Each numeric default can be overridden with the matching `GRPC_TOOLSET_LIMIT_*` environment variable: `INPUT_CHARS`, `PAYLOAD_BYTES`, `DECOMPRESSED_BYTES`, `DECOMPRESSION_RATIO`, `FIELD_BYTES`, `SCHEMA_CHARS`, `SCHEMA_TOTAL_CHARS`, `SCHEMA_FILES`, `JSON_CHARS`, `FRAMES`, `FIELDS`, `ROWS`, `DEPTH`, `FIELD_CHARS`, `RENDERED_CHARS`, `HEXDUMP_CHARS`, `BASE64_CHARS`, and `WORK_UNITS`. `GRPC_TOOLSET_LIMIT_TIME_MS` overrides the cooperative time budget; set it to `0` to disable that checkpoint.
+Each numeric default can be overridden with the matching `GRPC_TOOLSET_LIMIT_*` environment variable: `INPUT_CHARS`, `PAYLOAD_BYTES`, `DECOMPRESSED_BYTES`, `DECOMPRESSION_RATIO`, `TRAILER_BYTES`, `TRAILER_LINES`, `FIELD_BYTES`, `SCHEMA_CHARS`, `SCHEMA_TOTAL_CHARS`, `SCHEMA_FILES`, `JSON_CHARS`, `FRAMES`, `FIELDS`, `ROWS`, `DEPTH`, `FIELD_CHARS`, `RENDERED_CHARS`, `HEXDUMP_CHARS`, `BASE64_CHARS`, and `WORK_UNITS`. `GRPC_TOOLSET_LIMIT_TIME_MS` overrides the cooperative time budget; set it to `0` to disable that checkpoint.
 
 ## Benchmarks
 
@@ -158,5 +160,6 @@ src/
 - **Zero-argument shards cannot re-render:** the Topcoat client always sends `args: []`, while the server deserializes a zero-argument shard as `()`
   (expecting JSON `null`) and returns 400. Each shard therefore has at least one argument in this project.
 - Compressed frames (flag 1) are decompressed only when `gzip` is explicitly selected; other message encodings are not supported.
+- gRPC-Web inspection accepts pasted Binary/Text response bodies; it does not call services or interpret trailer values.
 - Schema-free parsing is heuristic: multiple candidate interpretations may be shown at once, and the true type must be determined from business context.
 - The runtime endpoint sends page signals (source, payload, and JSON) back to the server; the request body limit has been raised to 32 MiB.

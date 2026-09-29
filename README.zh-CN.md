@@ -13,6 +13,7 @@
 
 - 自动识别 gRPC 分帧（`1 字节压缩标志 + 4 字节大端长度`），逐帧剥离后分别解析；
 - 显式选择 gzip 后才解压压缩帧，并限制累计解压量和单帧膨胀比；
+- 检查粘贴的 gRPC-Web Binary/Text 响应体，区分数据帧与 trailer 帧，且不展示 trailer 值；
 - 对每个字段给出**全部候选解释**，而不是拍一个类型：
   - varint → `uint64` / `int64` / zigzag `sint64` / `uint32` / `bool`；
   - 64-bit → `fixed64` / `sfixed64` / `double`；
@@ -83,6 +84,7 @@ HOST=127.0.0.1 PORT=8080 cargo run
 
 - 解码载荷：`8 MiB`；提交文本：`16 MiB` 字符；
 - 所有帧累计解压输出：`8 MiB`；单帧最大膨胀比：`1000:1`；
+- gRPC-Web trailer：每次请求最多 `64 KiB` 和 `256` 行头字段；
 - 单个 Schema 源码：`256 KiB` 字符；最多 4 个文件的总源码：`512 KiB` 字符；提交 JSON：`1 MiB` 字符；
 - 帧数量：`128`；解析字段和结果行：各 `4096`；嵌套深度：`12`；
 - 单个 length-delimited 字段预览：`64 KiB` 和 `4096` 个展示字符；
@@ -91,7 +93,7 @@ HOST=127.0.0.1 PORT=8080 cargo run
 
 触发预算后，解析会停止继续展开，已处理的字段行仍会保留，界面显示双语限制说明、已处理范围和下一步建议。JSON 不会以不完整文档形式展示。时间预算是协作式检查：Schema 编译器和反射库的同步调用一旦开始，不会在调用中途被强制打断。
 
-每个数值默认值都可以用对应的 `GRPC_TOOLSET_LIMIT_*` 环境变量覆盖：`INPUT_CHARS`、`PAYLOAD_BYTES`、`DECOMPRESSED_BYTES`、`DECOMPRESSION_RATIO`、`FIELD_BYTES`、`SCHEMA_CHARS`、`SCHEMA_TOTAL_CHARS`、`SCHEMA_FILES`、`JSON_CHARS`、`FRAMES`、`FIELDS`、`ROWS`、`DEPTH`、`FIELD_CHARS`、`RENDERED_CHARS`、`HEXDUMP_CHARS`、`BASE64_CHARS` 和 `WORK_UNITS`。`GRPC_TOOLSET_LIMIT_TIME_MS` 覆盖协作式时间预算，设为 `0` 可关闭该检查点。
+每个数值默认值都可以用对应的 `GRPC_TOOLSET_LIMIT_*` 环境变量覆盖：`INPUT_CHARS`、`PAYLOAD_BYTES`、`DECOMPRESSED_BYTES`、`DECOMPRESSION_RATIO`、`TRAILER_BYTES`、`TRAILER_LINES`、`FIELD_BYTES`、`SCHEMA_CHARS`、`SCHEMA_TOTAL_CHARS`、`SCHEMA_FILES`、`JSON_CHARS`、`FRAMES`、`FIELDS`、`ROWS`、`DEPTH`、`FIELD_CHARS`、`RENDERED_CHARS`、`HEXDUMP_CHARS`、`BASE64_CHARS` 和 `WORK_UNITS`。`GRPC_TOOLSET_LIMIT_TIME_MS` 覆盖协作式时间预算，设为 `0` 可关闭该检查点。
 
 ## Benchmark
 
@@ -158,5 +160,6 @@ src/
 - **零参数的 shard 无法重渲染**：Topcoat 客户端固定发送 `args: []`，而服务端把无参 shard 的
   参数反序列化为 `()`（期望 JSON `null`），会返回 400。本项目因此给每个 shard 至少留一个参数。
 - 压缩帧（标志位为 1）仅在显式选择 `gzip` 后解压；暂不支持其他消息编码。
+- gRPC-Web 检查只处理用户粘贴的 Binary/Text 响应体，不会调用服务或解释 trailer 值。
 - 无 Schema 解析是启发式的：候选解释可能同时出现多个，真实类型需要结合业务上下文判断。
 - 运行时端点会把页面里的信号（源码 + 载荷 + JSON）一起回传，请求体上限已放宽到 32 MiB。

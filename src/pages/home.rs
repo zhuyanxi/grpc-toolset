@@ -54,6 +54,7 @@ const FRAME_DUMP_ZH: &str =
 | 压缩标志      | 消息长度                      | 消息载荷（protobuf）          |
 | 0=identity    |                               |                               |
 | 1=compressed  |                               |                               |
+| 0x80=trailer  |                               | trailer 头部（gRPC-Web）      |
 +---------------+-------------------------------+-------------------------------+";
 const FRAME_DUMP_EN: &str =
     "+---------------+-------------------------------+-------------------------------+
@@ -62,6 +63,7 @@ const FRAME_DUMP_EN: &str =
 | flag          |                               |                               |
 | 0=identity    |                               |                               |
 | 1=compressed  |                               |                               |
+| 0x80=trailer  |                               | trailer headers (gRPC-Web)    |
 +---------------+-------------------------------+-------------------------------+";
 
 #[page("/")]
@@ -187,8 +189,8 @@ async fn home(cx: &Cx) -> Result<impl View> {
                     <pre class="dump">(language.text(FRAME_DUMP_ZH, FRAME_DUMP_EN))</pre>
                     <p class="hint">
                         (language.text(
-                            "选择“按 gRPC 帧解析”时，工具会逐帧剥离这 5 字节前缀并分别解析载荷；压缩帧需在无 Schema 页面显式选择 gzip 才会解压。",
-                            "When parsing gRPC frames, the tool removes the 5-byte prefix and decodes each payload separately. Select gzip on the Schema-free page to decompress frames with compression flag 1."
+                            "选择 gRPC 帧或 gRPC-Web Binary/Text 模式时，工具会区分数据帧与 trailer 帧；压缩数据帧需显式选择 gzip 才会解压，trailer 值不会展示。",
+                            "Select gRPC framing or gRPC-Web Binary/Text to inspect data and trailer frames separately. Compressed data frames require explicit gzip selection; trailer values are never displayed."
                         ))
                     </p>
                 </div>
