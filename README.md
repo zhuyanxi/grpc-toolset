@@ -24,7 +24,7 @@ No proto file is required. Paste a hex or base64 payload and reconstruct its fie
 
 ### Path 2: Schema serialization and deserialization (`/schema`)
 
-Paste `.proto` source, **compile it in memory (no protoc required)**, and convert in both directions:
+Add up to four `.proto` files with normalized relative paths, **compile the workspace in memory (no protoc required)**, and convert in both directions. Imports resolve only within the submitted workspace and the built-in `google/protobuf/*` set:
 
 - Deserialization: `bytes -> structured fields -> JSON`, including field names, enum names, nested messages, `repeated` / `map` / `oneof`, and unknown field numbers;
 - Serialization: `JSON -> bytes`, with hex and base64 output plus a field structure view;
@@ -83,7 +83,7 @@ The web result paths use bounded product defaults so large or adversarial inputs
 
 - decoded payload: `8 MiB`; submitted text: `16 MiB` characters;
 - decompressed output across all frames: `8 MiB`; maximum per-frame expansion ratio: `1000:1`;
-- schema source: `256 KiB` characters; submitted JSON: `1 MiB` characters;
+- each schema source: `256 KiB` characters; workspace total: `512 KiB` characters across up to 4 files; submitted JSON: `1 MiB` characters;
 - frames: `128`; parsed fields and result rows: `4096` each; nesting depth: `12`;
 - one length-delimited field preview: `64 KiB` and `4096` display characters;
 - rendered row text: `512 KiB`; hexdump and base64 output: `256 KiB` each;
@@ -91,7 +91,7 @@ The web result paths use bounded product defaults so large or adversarial inputs
 
 When a budget is reached, parsing stops expanding, already processed rows remain visible, and the UI shows a bilingual limit notice with the processed scope and next step. JSON is never shown as an incomplete document. The time budget is cooperative: synchronous schema compiler and reflection-library calls are not forcibly interrupted in the middle of a call.
 
-Each numeric default can be overridden with the matching `GRPC_TOOLSET_LIMIT_*` environment variable: `INPUT_CHARS`, `PAYLOAD_BYTES`, `DECOMPRESSED_BYTES`, `DECOMPRESSION_RATIO`, `FIELD_BYTES`, `SCHEMA_CHARS`, `JSON_CHARS`, `FRAMES`, `FIELDS`, `ROWS`, `DEPTH`, `FIELD_CHARS`, `RENDERED_CHARS`, `HEXDUMP_CHARS`, `BASE64_CHARS`, and `WORK_UNITS`. `GRPC_TOOLSET_LIMIT_TIME_MS` overrides the cooperative time budget; set it to `0` to disable that checkpoint.
+Each numeric default can be overridden with the matching `GRPC_TOOLSET_LIMIT_*` environment variable: `INPUT_CHARS`, `PAYLOAD_BYTES`, `DECOMPRESSED_BYTES`, `DECOMPRESSION_RATIO`, `FIELD_BYTES`, `SCHEMA_CHARS`, `SCHEMA_TOTAL_CHARS`, `SCHEMA_FILES`, `JSON_CHARS`, `FRAMES`, `FIELDS`, `ROWS`, `DEPTH`, `FIELD_CHARS`, `RENDERED_CHARS`, `HEXDUMP_CHARS`, `BASE64_CHARS`, and `WORK_UNITS`. `GRPC_TOOLSET_LIMIT_TIME_MS` overrides the cooperative time budget; set it to `0` to disable that checkpoint.
 
 ## Benchmarks
 
@@ -146,8 +146,8 @@ src/
 ## Implementation notes
 
 - **The dependency is pinned to the Topcoat `0.9.0` release on crates.io.**
-- **Schema compilation stays in memory:** a custom `FileResolver` provides the pasted source directly, while `google/protobuf/*`
-  is handled by the built-in `GoogleFileResolver`, so pasted schemas can import standard types freely.
+- **Schema compilation stays in memory:** a custom `FileResolver` maps the submitted workspace files; only built-in `google/protobuf/*`
+  imports use `GoogleFileResolver`. The resolver does not read arbitrary local paths or network URLs.
 - **Interaction follows the "page-owned signals -> shard arguments" pattern.** Only the result panel is re-rendered on the server,
   so the input area and its in-progress content remain untouched.
 - Typing alone does not make a request: draft signals are read and written in the browser. A server re-render happens only when a button is clicked

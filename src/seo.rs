@@ -39,8 +39,8 @@ pub fn page_meta(path: &str) -> PageMeta {
         "/schema" => PageMeta {
             title_zh: "Protobuf Schema 编解码器 | gRPC Toolset",
             title_en: "Protobuf schema codec | gRPC Toolset",
-            description_zh: "在线粘贴 .proto Schema，在内存中完成 protobuf 与 JSON 的序列化和反序列化，无需安装 protoc。",
-            description_en: "Paste a .proto schema and convert protobuf bytes to JSON or JSON to protobuf in memory, with no protoc installation required.",
+            description_zh: "在线添加最多 4 个 .proto 文件，在内存中解析相对 import 并完成 protobuf 与 JSON 的序列化和反序列化，无需安装 protoc。",
+            description_en: "Add up to 4 .proto files, resolve workspace-local imports in memory, and convert protobuf bytes to JSON or JSON to protobuf without protoc.",
         },
         "/privacy" => PageMeta {
             title_zh: "数据处理说明 | gRPC Toolset",
@@ -178,7 +178,7 @@ fn llms_document() -> String {
     };
 
     format!(
-        "# gRPC Toolset\n\n> A server-rendered developer tool for inspecting gRPC and protobuf messages.\n\n## Purpose\n\nUse this site to inspect protobuf wire data without a schema, or to compile a pasted `.proto` schema in memory and convert between protobuf bytes and JSON.\n\n## Pages\n\n- [Overview]({overview}) - protobuf wire types, gRPC framing, and tool capabilities.\n- [Schema-free decoder]({wire}) - heuristic wire-format inspection for hex or base64 payloads.\n- [Schema codec]({schema}) - schema-aware protobuf and JSON serialization.\n\n## Languages\n\n- English: {overview_en}\n- Chinese: {overview_zh}\n\n## Important limitations\n\n- Schema-free results are heuristic candidate interpretations, not authoritative type inference.\n- Compressed gRPC frames are decompressed only when gzip is explicitly selected; other encodings are not supported.\n- Schema compilation runs in memory and does not require `protoc`.\n\n## Technical facts\n\n- The application is server-rendered with Rust and Topcoat.\n- The runtime endpoint body limit is 32 MiB.\n",
+        "# gRPC Toolset\n\n> A server-rendered developer tool for inspecting gRPC and protobuf messages.\n\n## Purpose\n\nUse this site to inspect protobuf wire data without a schema, or to compile up to four `.proto` files with workspace-local relative imports in memory and convert between protobuf bytes and JSON.\n\n## Pages\n\n- [Overview]({overview}) - protobuf wire types, gRPC framing, and tool capabilities.\n- [Schema-free decoder]({wire}) - heuristic wire-format inspection for hex or base64 payloads.\n- [Schema codec]({schema}) - schema-aware protobuf and JSON serialization.\n\n## Languages\n\n- English: {overview_en}\n- Chinese: {overview_zh}\n\n## Important limitations\n\n- Schema-free results are heuristic candidate interpretations, not authoritative type inference.\n- Compressed gRPC frames are decompressed only when gzip is explicitly selected; other encodings are not supported.\n- Schema compilation runs in memory and does not require `protoc`.\n\n## Technical facts\n\n- The application is server-rendered with Rust and Topcoat.\n- The runtime endpoint body limit is 32 MiB.\n",
         overview = link("/", Language::English),
         wire = link("/wire", Language::English),
         schema = link("/schema", Language::English),

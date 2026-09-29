@@ -24,7 +24,7 @@
 
 ### 路径二 · 有 Schema 的序列化与反序列化（`/schema`）
 
-粘贴 `.proto` 源码，**在内存中编译（不需要 protoc）**，然后双向转换：
+添加最多 4 个 `.proto` 文件并使用规范相对路径，**在内存中编译整个工作区（不需要 protoc）**，然后双向转换。import 只会查找已提交的工作区文件和内置 `google/protobuf/*` 标准库：
 
 - 反序列化：`字节 → 结构化字段 → JSON`，还原字段名、枚举名、嵌套消息、`repeated` / `map` / `oneof`，并标出 schema 里不存在的未知字段号；
 - 序列化：`JSON → 字节`，输出 hex 与 base64，同时给出字段结构；
@@ -83,7 +83,7 @@ HOST=127.0.0.1 PORT=8080 cargo run
 
 - 解码载荷：`8 MiB`；提交文本：`16 MiB` 字符；
 - 所有帧累计解压输出：`8 MiB`；单帧最大膨胀比：`1000:1`；
-- Schema 源码：`256 KiB` 字符；提交 JSON：`1 MiB` 字符；
+- 单个 Schema 源码：`256 KiB` 字符；最多 4 个文件的总源码：`512 KiB` 字符；提交 JSON：`1 MiB` 字符；
 - 帧数量：`128`；解析字段和结果行：各 `4096`；嵌套深度：`12`；
 - 单个 length-delimited 字段预览：`64 KiB` 和 `4096` 个展示字符；
 - 结果行文本：`512 KiB`；hexdump 和 base64 输出：各 `256 KiB`；
@@ -91,7 +91,7 @@ HOST=127.0.0.1 PORT=8080 cargo run
 
 触发预算后，解析会停止继续展开，已处理的字段行仍会保留，界面显示双语限制说明、已处理范围和下一步建议。JSON 不会以不完整文档形式展示。时间预算是协作式检查：Schema 编译器和反射库的同步调用一旦开始，不会在调用中途被强制打断。
 
-每个数值默认值都可以用对应的 `GRPC_TOOLSET_LIMIT_*` 环境变量覆盖：`INPUT_CHARS`、`PAYLOAD_BYTES`、`DECOMPRESSED_BYTES`、`DECOMPRESSION_RATIO`、`FIELD_BYTES`、`SCHEMA_CHARS`、`JSON_CHARS`、`FRAMES`、`FIELDS`、`ROWS`、`DEPTH`、`FIELD_CHARS`、`RENDERED_CHARS`、`HEXDUMP_CHARS`、`BASE64_CHARS` 和 `WORK_UNITS`。`GRPC_TOOLSET_LIMIT_TIME_MS` 覆盖协作式时间预算，设为 `0` 可关闭该检查点。
+每个数值默认值都可以用对应的 `GRPC_TOOLSET_LIMIT_*` 环境变量覆盖：`INPUT_CHARS`、`PAYLOAD_BYTES`、`DECOMPRESSED_BYTES`、`DECOMPRESSION_RATIO`、`FIELD_BYTES`、`SCHEMA_CHARS`、`SCHEMA_TOTAL_CHARS`、`SCHEMA_FILES`、`JSON_CHARS`、`FRAMES`、`FIELDS`、`ROWS`、`DEPTH`、`FIELD_CHARS`、`RENDERED_CHARS`、`HEXDUMP_CHARS`、`BASE64_CHARS` 和 `WORK_UNITS`。`GRPC_TOOLSET_LIMIT_TIME_MS` 覆盖协作式时间预算，设为 `0` 可关闭该检查点。
 
 ## Benchmark
 
@@ -146,8 +146,8 @@ src/
 ## 实现要点
 
 - **依赖锁定在 crates.io 发布的 Topcoat `0.9.0`。**
-- **Schema 编译走内存，不落盘**：自定义 `FileResolver` 直接给出源码，`google/protobuf/*`
-  交给内置的 `GoogleFileResolver`，因此粘贴的 schema 可以随意 import 标准类型。
+- **Schema 编译走内存，不落盘**：自定义 `FileResolver` 只映射本次提交的工作区文件；`google/protobuf/*`
+  交给内置的 `GoogleFileResolver`，不会读取任意本地路径或网络 URL。
 - **交互采用「页面持有 signals → 作为参数传给 shard」的写法**。这样只有结果面板在服务端重渲染，
   输入区连同正在编辑的内容不受影响。
 - 打字本身不产生请求：草稿信号只在浏览器里读写，服务端从不读取它；只有点击按钮
