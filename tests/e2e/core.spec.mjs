@@ -49,6 +49,26 @@ function toHex(bytes) {
   return [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join(' ');
 }
 
+function descriptorSetWithStringField() {
+  const field = Buffer.from([
+    0x0a, 0x04, 0x6e, 0x61, 0x6d, 0x65,
+    0x18, 0x01,
+    0x20, 0x01,
+    0x28, 0x09,
+  ]);
+  const message = Buffer.concat([
+    Buffer.from([0x0a, 0x07]), Buffer.from('Message'),
+    Buffer.from([0x12, field.length]), field,
+  ]);
+  const file = Buffer.concat([
+    Buffer.from([0x0a, 0x0c]), Buffer.from('schema.proto'),
+    Buffer.from([0x12, 0x07]), Buffer.from('fixture'),
+    Buffer.from([0x22, message.length]), message,
+    Buffer.from([0x62, 0x06]), Buffer.from('proto3'),
+  ]);
+  return Buffer.concat([Buffer.from([0x0a, file.length]), file]);
+}
+
 test.describe('GTS-301 core browser regressions', () => {
   test('keeps navigation discoverable and pages within target viewports', async ({ page }) => {
     await page.goto('/?lang=en');
@@ -431,6 +451,83 @@ test.describe('GTS-301 core browser regressions', () => {
     await page.reload();
     await expect(page.locator('#schema-entry-file')).toHaveValue('schema.proto');
     await expect(page.locator('#schema-file-2-name')).toHaveCount(0);
+  });
+
+  test('imports a local FileDescriptorSet without uploading until apply', async ({ page }) => {
+    const requests = [];
+    page.on('request', (request) => requests.push(request.url()));
+    await page.goto('/schema?lang=en');
+    await page.locator('#schema-mode').selectOption('descriptor-set');
+    const corruptDescriptor = Buffer.from('not a descriptor set').toString('base64');
+    await page.locator('#schema-descriptor-base64').fill(corruptDescriptor);
+    await page.getByRole('button', { name: 'Apply schema' }).click();
+    await expect(page.locator('#schema-apply-result [role="alert"]')).toBeVisible();
+    await expect(page.locator('#schema-apply-result code'))
+      .toContainText('FileDescriptorSet is invalid or corrupt');
+    await expect(page.locator('#schema-apply-result code'))
+      .not.toContainText('not a descriptor set');
+
+    const baselineRequests = requests.length;
+    const descriptorSet = descriptorSetWithStringField();
+    await page.locator('#schema-descriptor-file').setInputFiles({
+      name: 'fixture.binpb',
+      mimeType: 'application/octet-stream',
+      buffer: descriptorSet,
+    });
+
+    await expect(page.locator('#schema-descriptor-file-status'))
+      .toContainText('File read locally');
+    await expect(page.locator('#schema-descriptor-base64'))
+      .toHaveValue(descriptorSet.toString('base64'));
+    expect(requests).toHaveLength(baselineRequests);
+
+    await page.getByRole('button', { name: 'Apply schema' }).click();
+    await expect(page.locator('#schema-apply-result')).toContainText('Schema applied');
+    await expect(page.locator('#schema-apply-result .msgpick'))
+      .toContainText('fixture.Message');
+    await page.getByRole('button', { name: 'fixture.Message', exact: true }).click();
+
+    await page.locator('#schema-json').fill('{"name":"descriptor"}');
+    await submitWithShortcut(page.locator('#schema-json'));
+    await expect(page.locator('#schema-encode-result .result-state'))
+      .toContainText('Serialization complete');
+    const encodedHex = await page.locator('#schema-encode-hex').textContent();
+    await page.locator('#schema-payload').fill(encodedHex);
+    await submitWithShortcut(page.locator('#schema-payload'));
+    await expect(page.locator('#schema-decode-result .result-state'))
+      .toContainText('Deserialization complete');
+    await expect(page.locator('#schema-decode-json')).toContainText('descriptor');
+
+    for (const width of VIEWPORTS) {
+      await expectNoHorizontalOverflow(page, width);
+    }
+
+    await page.reload();
+    await expect(page.locator('#schema-mode')).toHaveValue('proto');
+    await expect(page.locator('#schema-descriptor-base64')).toHaveCount(0);
+  });
+
+  test('rejects oversized FileDescriptorSet files locally', async ({ page }) => {
+    test.skip(
+      process.env.GRPC_TOOLSET_LIMIT_PAYLOAD_BYTES !== '1',
+      'Run with GRPC_TOOLSET_LIMIT_PAYLOAD_BYTES=1 to force the file-size limit',
+    );
+
+    const requests = [];
+    page.on('request', (request) => requests.push(request.url()));
+    await page.goto('/schema?lang=en');
+    await page.locator('#schema-mode').selectOption('descriptor-set');
+    const baselineRequests = requests.length;
+    await page.locator('#schema-descriptor-file').setInputFiles({
+      name: 'oversized.binpb',
+      mimeType: 'application/octet-stream',
+      buffer: Buffer.from('larger than the configured one-byte limit'),
+    });
+
+    await expect(page.locator('#schema-descriptor-file-status'))
+      .toContainText('File exceeds the current payload byte limit');
+    await expect(page.locator('#schema-descriptor-base64')).toHaveValue('');
+    expect(requests).toHaveLength(baselineRequests);
   });
 
   test('exports schema JSON, hex, base64 and field rows', async ({ page }) => {
