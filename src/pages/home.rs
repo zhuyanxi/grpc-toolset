@@ -187,8 +187,8 @@ async fn home(cx: &Cx) -> Result<impl View> {
                     <pre class="dump">(language.text(FRAME_DUMP_ZH, FRAME_DUMP_EN))</pre>
                     <p class="hint">
                         (language.text(
-                            "选择“按 gRPC 帧解析”时，工具会逐帧剥离这 5 字节前缀并分别解析载荷；压缩帧（标志位为 1）只提示不做解压。",
-                            "When parsing as gRPC frames, the tool removes the 5-byte prefix from each frame and decodes the payload separately. Compressed frames (flag 1) are reported but not decompressed."
+                            "选择“按 gRPC 帧解析”时，工具会逐帧剥离这 5 字节前缀并分别解析载荷；压缩帧需在无 Schema 页面显式选择 gzip 才会解压。",
+                            "When parsing gRPC frames, the tool removes the 5-byte prefix and decodes each payload separately. Select gzip on the Schema-free page to decompress frames with compression flag 1."
                         ))
                     </p>
                 </div>
