@@ -147,12 +147,79 @@ pub fn compile_sources_with_budget(
         .checkpoint(1)
         .map_err(|report| report.message(language))?;
 
-    let mut messages: Vec<String> = pool
-        .all_messages()
-        .map(|m| m.full_name().to_owned())
-        .collect();
-    messages.sort();
+    schema_from_pool(pool, language, budget)
+}
 
+pub fn compile_descriptor_set_with_budget(
+    bytes: &[u8],
+    language: Language,
+    budget: &mut ResourceBudget,
+) -> Result<Schema, String> {
+    budget
+        .check_payload_bytes(bytes.len())
+        .map_err(|report| report.message(language))?;
+    budget
+        .checkpoint(bytes.len())
+        .map_err(|report| report.message(language))?;
+
+    let descriptor_set = prost_types::FileDescriptorSet::decode(bytes).map_err(|_| {
+        language
+            .text(
+                "FileDescriptorSet 无效或损坏。",
+                "The FileDescriptorSet is invalid or corrupt.",
+            )
+            .to_owned()
+    })?;
+    if descriptor_set.file.is_empty() {
+        return Err(language
+            .text(
+                "FileDescriptorSet 不包含文件。",
+                "The FileDescriptorSet contains no files.",
+            )
+            .to_owned());
+    }
+    budget
+        .check_schema_file_count(descriptor_set.file.len())
+        .map_err(|report| report.message(language))?;
+
+    let pool = DescriptorPool::from_file_descriptor_set(descriptor_set).map_err(|_| {
+        language
+            .text(
+                "FileDescriptorSet 无效、缺少依赖或包含冲突定义。",
+                "The FileDescriptorSet is invalid, missing dependencies, or contains conflicting definitions.",
+            )
+            .to_owned()
+    })?;
+    budget
+        .checkpoint(1)
+        .map_err(|report| report.message(language))?;
+    schema_from_pool(pool, language, budget)
+}
+
+fn schema_from_pool(
+    pool: DescriptorPool,
+    language: Language,
+    budget: &mut ResourceBudget,
+) -> Result<Schema, String> {
+    let mut messages = Vec::new();
+    for message in pool.all_messages() {
+        budget
+            .reserve_row(message.full_name().len())
+            .map_err(|report| report.message(language))?;
+        budget
+            .checkpoint(1)
+            .map_err(|report| report.message(language))?;
+        messages.push(message.full_name().to_owned());
+    }
+    if messages.is_empty() {
+        return Err(language
+            .text(
+                "Schema 中没有可用消息",
+                "The schema contains no usable messages",
+            )
+            .to_owned());
+    }
+    messages.sort();
     Ok(Schema { pool, messages })
 }
 
@@ -760,6 +827,145 @@ message Message {
 
     fn source(name: &str, contents: &str) -> SchemaSource {
         SchemaSource::new(name, contents)
+    }
+
+    fn descriptor_file(name: &str, message_name: &str) -> prost_types::FileDescriptorProto {
+        prost_types::FileDescriptorProto {
+            name: Some(name.to_owned()),
+            package: Some("fixture".to_owned()),
+            message_type: vec![prost_types::DescriptorProto {
+                name: Some(message_name.to_owned()),
+                field: vec![prost_types::FieldDescriptorProto {
+                    name: Some("name".to_owned()),
+                    number: Some(1),
+                    label: Some(1),
+                    r#type: Some(9),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+            syntax: Some("proto3".to_owned()),
+            ..Default::default()
+        }
+    }
+
+    fn descriptor_set_bytes(files: Vec<prost_types::FileDescriptorProto>) -> Vec<u8> {
+        prost_types::FileDescriptorSet { file: files }.encode_to_vec()
+    }
+
+    #[test]
+    fn imports_descriptor_set_and_supports_codec_round_trip() {
+        let bytes = descriptor_set_bytes(vec![descriptor_file("fixture.proto", "Message")]);
+        let mut limits = ResourceLimits::default();
+        limits.max_duration = None;
+        let mut budget = ResourceBudget::new(limits);
+
+        let schema = compile_descriptor_set_with_budget(&bytes, Language::English, &mut budget)
+            .expect("valid descriptor set should compile");
+        assert!(schema.message("fixture.Message").is_some());
+
+        let encoded = encode_with_budget(
+            &schema,
+            "fixture.Message",
+            r#"{"name":"alice"}"#,
+            Language::English,
+            &mut ResourceBudget::default(),
+        )
+        .expect("descriptor-backed encoding should work");
+        let payload = hex::decode(encoded.hex).expect("complete hex output");
+        let decoded = decode_with_budget(
+            &schema,
+            "fixture.Message",
+            &payload,
+            Language::English,
+            &mut ResourceBudget::default(),
+        )
+        .expect("descriptor-backed decoding should work");
+        assert!(decoded.json.contains("alice"));
+    }
+
+    #[test]
+    fn rejects_descriptor_sets_over_the_payload_budget() {
+        let bytes = descriptor_set_bytes(vec![descriptor_file("fixture.proto", "Message")]);
+        let mut limits = ResourceLimits::default();
+        limits.max_payload_bytes = 1;
+        limits.max_duration = None;
+        let mut budget = ResourceBudget::new(limits);
+
+        let error = compile_descriptor_set_with_budget(&bytes, Language::English, &mut budget)
+            .err()
+            .expect("oversized descriptor set should fail");
+
+        assert!(error.contains("Result limited"));
+        assert_eq!(
+            budget.report().expect("payload limit").kind,
+            LimitKind::PayloadBytes
+        );
+    }
+
+    #[test]
+    fn rejects_corrupt_empty_and_oversized_descriptor_sets() {
+        let mut budget = ResourceBudget::default();
+        let corrupt = compile_descriptor_set_with_budget(
+            b"not a descriptor set",
+            Language::English,
+            &mut budget,
+        )
+        .err()
+        .expect("corrupt descriptors should fail");
+        assert!(corrupt.contains("invalid or corrupt"));
+        assert!(!corrupt.contains("not a descriptor set"));
+
+        let empty = descriptor_set_bytes(Vec::new());
+        let mut budget = ResourceBudget::default();
+        let empty_error =
+            compile_descriptor_set_with_budget(&empty, Language::English, &mut budget)
+                .err()
+                .expect("empty descriptor set should fail");
+        assert!(empty_error.contains("contains no files"));
+
+        let no_messages = descriptor_set_bytes(vec![prost_types::FileDescriptorProto {
+            name: Some("empty.proto".to_owned()),
+            package: Some("fixture".to_owned()),
+            syntax: Some("proto3".to_owned()),
+            ..Default::default()
+        }]);
+        let mut budget = ResourceBudget::default();
+        let no_messages_error =
+            compile_descriptor_set_with_budget(&no_messages, Language::English, &mut budget)
+                .err()
+                .expect("descriptor set without messages should fail");
+        assert!(no_messages_error.contains("no usable messages"));
+
+        let mut missing_dependency = descriptor_file("main.proto", "Message");
+        missing_dependency
+            .dependency
+            .push("missing.proto".to_owned());
+        let missing_dependency = descriptor_set_bytes(vec![missing_dependency]);
+        let mut budget = ResourceBudget::default();
+        let dependency_error =
+            compile_descriptor_set_with_budget(&missing_dependency, Language::English, &mut budget)
+                .err()
+                .expect("missing descriptor dependency should fail");
+        assert!(dependency_error.contains("missing dependencies"));
+
+        let multiple = descriptor_set_bytes(vec![
+            descriptor_file("one.proto", "One"),
+            descriptor_file("two.proto", "Two"),
+        ]);
+        let mut limits = ResourceLimits::default();
+        limits.max_schema_files = 1;
+        limits.max_duration = None;
+        let mut budget = ResourceBudget::new(limits);
+        let limit_error =
+            compile_descriptor_set_with_budget(&multiple, Language::English, &mut budget)
+                .err()
+                .expect("file-count budget should reject descriptor set");
+        assert!(limit_error.contains("schema file count"));
+        assert_eq!(
+            budget.report().expect("file-count report").kind,
+            LimitKind::SchemaFileCount
+        );
     }
 
     #[test]

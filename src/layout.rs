@@ -153,6 +153,55 @@ const INTERACTION_SCRIPT: &str = r#"
         }
     };
 
+    const setFileStatus = (input, message, success) => {
+        const statusId = input.getAttribute('data-descriptor-status');
+        const status = statusId ? document.getElementById(statusId) : null;
+        if (!status) return;
+        status.textContent = message;
+        status.classList.toggle('copy-status-ok', success);
+        status.classList.toggle('copy-status-error', !success);
+    };
+
+    document.addEventListener('change', async (event) => {
+        const target = event.target instanceof Element ? event.target : null;
+        const input = target ? target.closest('[data-descriptor-set-file]') : null;
+        if (!input) return;
+
+        const file = input.files?.[0];
+        const textareaId = input.getAttribute('data-descriptor-target');
+        const textarea = textareaId ? document.getElementById(textareaId) : null;
+        if (!file || !textarea) return;
+
+        const maxBytes = Number(input.getAttribute('data-descriptor-max-bytes') || 0);
+        const clearDraft = () => {
+            textarea.value = '';
+            textarea.dispatchEvent(new Event('input', { bubbles: true }));
+        };
+        if (maxBytes > 0 && file.size > maxBytes) {
+            clearDraft();
+            setFileStatus(input, input.getAttribute('data-descriptor-too-large') || 'File is too large', false);
+            return;
+        }
+
+        try {
+            const dataUrl = await new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(reader.result);
+                reader.onerror = () => reject(new Error('File read failed'));
+                reader.readAsDataURL(file);
+            });
+            const encoded = String(dataUrl || '');
+            const separator = encoded.indexOf(',');
+            if (separator < 0) throw new Error('Invalid file data URL');
+            textarea.value = encoded.slice(separator + 1);
+            textarea.dispatchEvent(new Event('input', { bubbles: true }));
+            setFileStatus(input, input.getAttribute('data-descriptor-ready') || 'File read locally', true);
+        } catch (_) {
+            clearDraft();
+            setFileStatus(input, input.getAttribute('data-descriptor-failure') || 'File could not be read', false);
+        }
+    });
+
     document.addEventListener('click', (event) => {
         const target = event.target instanceof Element ? event.target : null;
         const exportButton = target ? target.closest('[data-export-target]') : null;

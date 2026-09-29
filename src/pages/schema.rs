@@ -57,6 +57,7 @@ message HelloReply {
 const SAMPLE_MESSAGE: &str = "helloworld.HelloReply";
 const SAMPLE_PAYLOAD: &str = "0a 02 68 69 10 80 e2 cf aa 06";
 const SAMPLE_FILE_NAME: &str = "schema.proto";
+const DESCRIPTOR_SET_ENTRY: &str = "__grpc_toolset_descriptor_set__.binpb";
 const SAMPLE_JSON: &str = r#"{
   "message": "hi",
   "ts": 1700000000,
@@ -78,6 +79,28 @@ fn schema_sources(files: [(String, String); 4]) -> Vec<pbs::SchemaSource> {
         .collect()
 }
 
+fn compile_schema_workspace(
+    entry_file: &str,
+    entry_source: &str,
+    imports: [(String, String); 3],
+    language: Language,
+    budget: &mut ResourceBudget,
+) -> Result<pbs::Schema, String> {
+    if entry_file == DESCRIPTOR_SET_ENTRY {
+        let bytes =
+            codec::decode_with_budget(entry_source, codec::Encoding::Base64, language, budget)?;
+        pbs::compile_descriptor_set_with_budget(&bytes, language, budget)
+    } else {
+        let sources = schema_sources([
+            (entry_file.to_owned(), entry_source.to_owned()),
+            imports[0].clone(),
+            imports[1].clone(),
+            imports[2].clone(),
+        ]);
+        pbs::compile_sources_with_budget(&sources, entry_file, language, budget)
+    }
+}
+
 /// 决定每个工作区渲染哪一个状态。
 enum Phase {
     Idle,
@@ -89,6 +112,8 @@ enum Phase {
 async fn schema_page(cx: &Cx) -> Result<impl View> {
     let language = language_from_request(cx);
     let language_code = signal(cx, || language.code().to_owned());
+    let schema_mode = signal(cx, || "proto".to_owned());
+    let descriptor_set_base64 = signal(cx, || String::new());
     let entry_file = signal(cx, || SAMPLE_FILE_NAME.to_owned());
     let proto = signal(cx, || SAMPLE_PROTO.to_owned());
     let applied_entry_file = signal(cx, || SAMPLE_FILE_NAME.to_owned());
@@ -114,20 +139,23 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
 
     let json = signal(cx, || SAMPLE_JSON.to_owned());
     let json_committed = signal(cx, || SAMPLE_JSON.to_owned());
+    let descriptor_max_bytes = ResourceBudget::configured()
+        .limits()
+        .max_payload_bytes
+        .to_string();
 
     // 服务端读取「已应用」的源码：点击「应用 Schema」时整页重渲染，
     // 从而刷新编译结果与消息列表。
     let applied_entry_file_text = applied_entry_file.get();
-    let applied_sources = schema_sources([
-        (applied_entry_file_text.clone(), applied.get()),
-        (applied_import_2_name.get(), applied_import_2_source.get()),
-        (applied_import_3_name.get(), applied_import_3_source.get()),
-        (applied_import_4_name.get(), applied_import_4_source.get()),
-    ]);
     let mut compile_budget = ResourceBudget::configured();
-    let (schema_error, messages) = match pbs::compile_sources_with_budget(
-        &applied_sources,
+    let (schema_error, messages) = match compile_schema_workspace(
         &applied_entry_file_text,
+        &applied.get(),
+        [
+            (applied_import_2_name.get(), applied_import_2_source.get()),
+            (applied_import_3_name.get(), applied_import_3_source.get()),
+            (applied_import_4_name.get(), applied_import_4_source.get()),
+        ],
         language,
         &mut compile_budget,
     ) {
@@ -146,8 +174,8 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
             <h1 class="page-title">(language.text("有 Schema 的序列化与反序列化", "Schema serialization and deserialization"))</h1>
             <p class="page-sub">
                 (language.text(
-                    "添加最多 4 个 .proto 文件并解析工作区内的相对 import；工具只在内存中编译（无需 protoc），再用反射完成 protobuf 与 JSON 的双向转换。",
-                    "Add up to 4 .proto files and resolve relative imports within the workspace. Schemas compile in memory (no protoc required) and support reflection-based protobuf/JSON conversion."
+                    "可添加最多 4 个 .proto 文件并解析工作区内的相对 import，也可导入二进制 FileDescriptorSet；两种模式都在内存中处理并支持 protobuf/JSON 双向转换。",
+                    "Add up to 4 .proto files with workspace-local imports, or import a binary FileDescriptorSet. Both modes stay in memory and support protobuf/JSON conversion."
                 ))
             </p>
         </div>
@@ -155,10 +183,12 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
         <div class="stack">
             <section class="panel">
                 <div class="panel-head">
-                    <h2 class="panel-title">(language.text("Schema 定义", "Schema definition"))</h2>
-                    <span class="panel-tag">"proto"</span>
+                    <h2 class="panel-title">(language.text("Schema 工作区", "Schema workspace"))</h2>
+                    <span class="panel-tag">(if schema_mode.get() == "descriptor-set" { "FileDescriptorSet" } else { "proto" })</span>
                     <div class="panel-actions">
                         <button class="btn btn-sm" @click=$(|_e| {
+                            schema_mode.set("proto".to_owned());
+                            descriptor_set_base64.set("".to_owned());
                             entry_file.set(SAMPLE_FILE_NAME.to_owned());
                             proto.set(SAMPLE_PROTO.to_owned());
                             file_count.set(1);
@@ -172,18 +202,22 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
                             (language.text("重置为示例", "Reset example"))
                         </button>
                         <button class="btn btn-sm" @click=$(|_e| {
-                            proto.set("".to_owned());
-                            file_count.set(1);
-                            import_2_name.set("".to_owned());
-                            import_2_source.set("".to_owned());
-                            import_3_name.set("".to_owned());
-                            import_3_source.set("".to_owned());
-                            import_4_name.set("".to_owned());
-                            import_4_source.set("".to_owned());
+                            if schema_mode.get() == "descriptor-set" {
+                                descriptor_set_base64.set("".to_owned());
+                            } else {
+                                proto.set("".to_owned());
+                                file_count.set(1);
+                                import_2_name.set("".to_owned());
+                                import_2_source.set("".to_owned());
+                                import_3_name.set("".to_owned());
+                                import_3_source.set("".to_owned());
+                                import_4_name.set("".to_owned());
+                                import_4_source.set("".to_owned());
+                            }
                         })>
                             (language.text("清空", "Clear"))
                         </button>
-                        if file_count.get() < 4 {
+                        if schema_mode.get() == "proto" && file_count.get() < 4 {
                             <button
                                 id="schema-add-file"
                                 class="btn btn-sm"
@@ -197,14 +231,25 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
                             id="schema-apply"
                             class="btn btn-sm btn-primary"
                             @click=$(|_e| {
-                                applied_entry_file.set(entry_file.get());
-                                applied.set(proto.get());
-                                applied_import_2_name.set(import_2_name.get());
-                                applied_import_2_source.set(import_2_source.get());
-                                applied_import_3_name.set(import_3_name.get());
-                                applied_import_3_source.set(import_3_source.get());
-                                applied_import_4_name.set(import_4_name.get());
-                                applied_import_4_source.set(import_4_source.get());
+                                if schema_mode.get() == "descriptor-set" {
+                                    applied_entry_file.set(DESCRIPTOR_SET_ENTRY.to_owned());
+                                    applied.set(descriptor_set_base64.get());
+                                    applied_import_2_name.set("".to_owned());
+                                    applied_import_2_source.set("".to_owned());
+                                    applied_import_3_name.set("".to_owned());
+                                    applied_import_3_source.set("".to_owned());
+                                    applied_import_4_name.set("".to_owned());
+                                    applied_import_4_source.set("".to_owned());
+                                } else {
+                                    applied_entry_file.set(entry_file.get());
+                                    applied.set(proto.get());
+                                    applied_import_2_name.set(import_2_name.get());
+                                    applied_import_2_source.set(import_2_source.get());
+                                    applied_import_3_name.set(import_3_name.get());
+                                    applied_import_3_source.set(import_3_source.get());
+                                    applied_import_4_name.set(import_4_name.get());
+                                    applied_import_4_source.set(import_4_source.get());
+                                }
                             })
                         >
                             (language.text("应用 Schema", "Apply schema"))
@@ -213,6 +258,19 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
                 </div>
                 <div class="panel-body">
                     data_notice(language: language)
+                    <div class="field">
+                        <label class="label" for="schema-mode">(language.text("输入模式", "Input mode"))</label>
+                        <select
+                            id="schema-mode"
+                            class="select"
+                            :value=$(schema_mode.get())
+                            @change=$(|e: Event| schema_mode.set(e.target.value))
+                        >
+                            <option value="proto">".proto workspace"</option>
+                            <option value="descriptor-set">"FileDescriptorSet"</option>
+                        </select>
+                    </div>
+                    if schema_mode.get() == "proto" {
                     <div class="field">
                         <label class="label" for="schema-entry-file">(language.text("入口文件名", "Entry file name"))</label>
                         <input
@@ -382,6 +440,43 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
                         "最多 4 个文件；只接受规范相对 .proto 路径，import 仅查找工作区文件和 google/protobuf 标准库。",
                         "Up to 4 files. Only normalized relative .proto paths are accepted; imports resolve only within this workspace or google/protobuf."
                     ))</p>
+                    } else {
+                        <div class="field">
+                            <label class="label" for="schema-descriptor-file">(language.text("二进制描述符文件", "Binary descriptor file"))</label>
+                            <input
+                                id="schema-descriptor-file"
+                                class="input"
+                                type="file"
+                                accept=".binpb,.pb,application/octet-stream"
+                                data-descriptor-set-file="true"
+                                data-descriptor-target="schema-descriptor-base64"
+                                data-descriptor-status="schema-descriptor-file-status"
+                                data-descriptor-max-bytes=(descriptor_max_bytes)
+                                data-descriptor-too-large=(language.text("文件超过当前 payload 字节上限。", "File exceeds the current payload byte limit."))
+                                data-descriptor-ready=(language.text("文件已在本地读取；点击「应用 Schema」后才会提交。", "File read locally; it is submitted only after you click Apply schema."))
+                                data-descriptor-failure=(language.text("文件读取失败，请重试或粘贴 Base64。", "Could not read the file; retry or paste Base64."))
+                            >
+                            <span id="schema-descriptor-file-status" class="hint" role="status" aria-live="polite"></span>
+                        </div>
+                        <div class="field">
+                            <label class="label" for="schema-descriptor-base64">"FileDescriptorSet Base64"</label>
+                            <textarea
+                                id="schema-descriptor-base64"
+                                class="textarea proto"
+                                spellcheck="false"
+                                aria-invalid=(if schema_error.is_empty() { "false" } else { "true" })
+                                aria-describedby="schema-descriptor-hint schema-apply-result"
+                                aria-errormessage="schema-apply-result"
+                                data-submit-target="schema-apply"
+                                :value=$(descriptor_set_base64.get())
+                                @input=$(|e: Event| descriptor_set_base64.set(e.target.value))
+                            ></textarea>
+                            <span id="schema-descriptor-hint" class="hint">(language.text(
+                                "粘贴 protoc --descriptor_set_out 或 Buf 生成的二进制 FileDescriptorSet 的 Base64。提交时仍会发送到服务端处理。",
+                                "Paste Base64 for a binary FileDescriptorSet generated by protoc --descriptor_set_out or Buf. It is sent to the server only when submitted."
+                            ))</span>
+                        </div>
+                    }
 
                     <div id="schema-apply-result" class="result-region" aria-live="polite" aria-atomic="true">
                         if !schema_error.is_empty() {
@@ -581,15 +676,17 @@ async fn decode_result(
             .to_owned();
 
         let mut budget = ResourceBudget::configured();
-        let sources = schema_sources([
-            (entry_file.clone(), entry_source),
-            (import_2_name, import_2_source),
-            (import_3_name, import_3_source),
-            (import_4_name, import_4_source),
-        ]);
-        if let Ok(schema) =
-            pbs::compile_sources_with_budget(&sources, &entry_file, language, &mut budget)
-        {
+        if let Ok(schema) = compile_schema_workspace(
+            &entry_file,
+            &entry_source,
+            [
+                (import_2_name, import_2_source),
+                (import_3_name, import_3_source),
+                (import_4_name, import_4_source),
+            ],
+            language,
+            &mut budget,
+        ) {
             match codec::decode_with_budget(
                 &payload,
                 codec::Encoding::parse(&encoding),
@@ -767,15 +864,17 @@ async fn encode_result(
             .to_owned();
 
         let mut budget = ResourceBudget::configured();
-        let sources = schema_sources([
-            (entry_file.clone(), entry_source),
-            (import_2_name, import_2_source),
-            (import_3_name, import_3_source),
-            (import_4_name, import_4_source),
-        ]);
-        if let Ok(schema) =
-            pbs::compile_sources_with_budget(&sources, &entry_file, language, &mut budget)
-        {
+        if let Ok(schema) = compile_schema_workspace(
+            &entry_file,
+            &entry_source,
+            [
+                (import_2_name, import_2_source),
+                (import_3_name, import_3_source),
+                (import_4_name, import_4_source),
+            ],
+            language,
+            &mut budget,
+        ) {
             match pbs::encode_with_budget(&schema, &message, &json, language, &mut budget) {
                 Ok(encoded) => {
                     encoded_bytes = encoded.bytes;
