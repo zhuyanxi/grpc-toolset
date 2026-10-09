@@ -281,6 +281,146 @@ test.describe('GTS-301 core browser regressions', () => {
     await expectNoHorizontalOverflow(page, 390);
   });
 
+  test('decodes in the browser without submitting the payload to the server', async ({ page }) => {
+    const runtimePosts = [];
+    const pageErrors = [];
+    page.on('pageerror', (error) => pageErrors.push(error.message));
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && request.url().includes('/_topcoat/runtime')) {
+        runtimePosts.push(request.postData() || '');
+      }
+    });
+    await page.goto('/wire?lang=en');
+
+    const localOption = page.locator('#wire-processing-mode option[value="local"]');
+    if (await localOption.isDisabled()) {
+      await expect(localOption)
+        .toContainText('Local parser is not included in this build');
+      return;
+    }
+
+    const payload = '0a 05 68 65 6c 6c 6f';
+    await page.locator('#wire-processing-mode').selectOption('local');
+    expect(pageErrors).toEqual([]);
+    await expect(page.locator('#wire-server-workflow')).toBeHidden();
+    await expect(page.locator('#wire-local-workflow')).toBeVisible();
+    await page.locator('#wire-local-input').fill(payload);
+    await page.getByRole('button', { name: 'Decode locally' }).click();
+
+    const localResult = page.locator('#wire-local-result-content');
+    await expect(localResult).toContainText('Local decode complete');
+    await expect(localResult).toContainText('hello');
+    const localRow = localResult.locator('.ftable tbody tr').first();
+    await expect(localRow.locator('td').first()).toHaveText('1');
+    const localRawBytes = await localRow.locator('td').nth(4).textContent();
+    await expect.poll(() => runtimePosts).toHaveLength(0);
+    expect(page.url()).not.toContain('68656c6c6f');
+    expect(await page.evaluate(() => [localStorage.length, sessionStorage.length]))
+      .toEqual([0, 0]);
+
+    for (const width of VIEWPORTS) {
+      await expectNoHorizontalOverflow(page, width);
+    }
+
+    const framedPayload = toHex(Buffer.concat([
+      grpcFrame(Buffer.from([0x0a, 0x01, 0x78]), false),
+      grpcFrame(Buffer.from([0x10, 0x96, 0x01]), false),
+    ]));
+    await page.locator('#wire-local-framing').selectOption('framed');
+    await page.locator('#wire-local-input').fill(framedPayload);
+    await page.getByRole('button', { name: 'Decode locally' }).click();
+    await expect(localResult).toContainText('Frame #1');
+    await expect(localResult).toContainText('Offset 0x8');
+    await expect(localResult.locator('.frame-block').nth(1).locator('.ftable tbody tr td').last())
+      .toHaveText('0x0');
+    const localFrameRows = await localResult.locator('.ftable tbody tr').evaluateAll((rows) => (
+      rows.map((row) => {
+        const cells = [...row.querySelectorAll('td')];
+        return [0, 1, 2, 3, 4, 5].map((index) => cells[index]?.textContent?.trim() || '');
+      })
+    ));
+    await expect.poll(() => runtimePosts).toHaveLength(0);
+
+    const compressedFrame = toHex(grpcFrame(gzipSync(Buffer.from([0x0a, 0x01, 0x78])), true));
+    await page.locator('#wire-local-input').fill(compressedFrame);
+    await page.getByRole('button', { name: 'Decode locally' }).click();
+    await expect(localResult).toContainText('Local mode does not support compressed frames');
+    await expect.poll(() => runtimePosts).toHaveLength(0);
+
+    await page.locator('#wire-processing-mode').selectOption('server');
+    await expect(page.locator('#wire-server-workflow')).toBeVisible();
+    await expect(page.locator('#wire-local-workflow')).toBeHidden();
+    await expect.poll(() => runtimePosts).toHaveLength(0);
+    await page.locator('#wire-input').fill(payload);
+    await page.getByRole('button', { name: 'Decode payload' }).click();
+    await expect(page.locator('#wire-result-content')).toContainText('hello');
+    const serverRow = page.locator('#wire-result-content .desktop-fields tbody tr').first();
+    await expect(serverRow.locator('td').first()).toHaveText('1');
+    await expect(serverRow.locator('td').nth(4)).toHaveText(localRawBytes);
+    await expect.poll(() => runtimePosts.some((post) => post.includes(payload))).toBe(true);
+
+    await page.locator('#wire-frame').selectOption('framed');
+    await page.locator('#wire-input').fill(framedPayload);
+    await expect(page.locator('#wire-frame')).toHaveValue('framed');
+    await expect(page.locator('#wire-input')).toHaveValue(framedPayload);
+    await page.getByRole('button', { name: 'Decode payload' }).click();
+    await expect(page.locator('#wire-result-content .frame-block')).toHaveCount(2);
+    const serverFrameRows = await page.locator('#wire-result-content .desktop-fields tbody tr').evaluateAll((rows) => (
+      rows.map((row) => {
+        const cells = [...row.querySelectorAll('td')];
+        return [0, 1, 2, 3, 4, 5].map((index) => cells[index]?.textContent?.trim() || '');
+      })
+    ));
+    expect(serverFrameRows).toEqual(localFrameRows);
+    expect(runtimePosts.some((post) => post.includes(framedPayload))).toBe(true);
+
+    for (const width of VIEWPORTS) {
+      await expectNoHorizontalOverflow(page, width);
+    }
+  });
+
+  test('does not fall back to server mode when the local WASM asset is unavailable', async ({ page }) => {
+    const runtimePosts = [];
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && request.url().includes('/_topcoat/runtime')) {
+        runtimePosts.push(request.postData() || '');
+      }
+    });
+    await page.route('**/_grpc_toolset/local-wire.wasm', (route) => route.abort());
+    await page.goto('/wire?lang=en');
+    const localOption = page.locator('#wire-processing-mode option[value="local"]');
+    test.skip(await localOption.isDisabled(), 'This build does not include the optional WASM target');
+
+    await page.locator('#wire-processing-mode').selectOption('local');
+    await page.locator('#wire-local-input').fill('0a 05 68 65 6c 6c 6f');
+    await page.getByRole('button', { name: 'Decode locally' }).click();
+    await expect(page.locator('#wire-local-result-content'))
+      .toContainText('The local parser could not initialize');
+    await expect.poll(() => runtimePosts).toHaveLength(0);
+  });
+
+  test('does not fall back to server mode when browser workers are unavailable', async ({ page }) => {
+    const runtimePosts = [];
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && request.url().includes('/_topcoat/runtime')) {
+        runtimePosts.push(request.postData() || '');
+      }
+    });
+    await page.addInitScript(() => {
+      Object.defineProperty(window, 'Worker', { configurable: true, value: undefined });
+    });
+    await page.goto('/wire?lang=en');
+    const localOption = page.locator('#wire-processing-mode option[value="local"]');
+    test.skip(await localOption.isDisabled(), 'This build does not include the optional WASM target');
+
+    await page.locator('#wire-processing-mode').selectOption('local');
+    await page.locator('#wire-local-input').fill('0a 05 68 65 6c 6c 6f');
+    await page.getByRole('button', { name: 'Decode locally' }).click();
+    await expect(page.locator('#wire-local-result-content'))
+      .toContainText('This browser cannot run local WASM parsing');
+    await expect.poll(() => runtimePosts).toHaveLength(0);
+  });
+
   test('compares wire fields by path, repeated occurrence, and raw bytes', async ({ page }) => {
     await page.goto('/wire?lang=en');
     await page.locator('#wire-diff-left').fill('0a 01 61');

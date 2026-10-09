@@ -3,7 +3,7 @@
 | 字段 | 内容 |
 | --- | --- |
 | Issue type | Story |
-| Status | TODO，待需求及可行性证据 |
+| Status | approved |
 | Epic | 证据驱动的产品扩展（[现有 backlog](JIRA_STORIES.zh-CN.md)） |
 | Priority | P2 候选；扩展排序：中（3/3） |
 | 建议工作量 | 13 SP，完成技术验证后校准 |
@@ -14,24 +14,24 @@
 
 作为无法向公共服务提交生产载荷的开发者，我希望显式选择本地解析模式，在浏览器中检查脱敏的 protobuf 消息，以便不把当前输入发往服务端。
 
-**当前基线与交付范围**
+**当前实现**
 
-- 当前 [wire 页面](../src/pages/wire.rs) 在点击解析后调用服务端处理；[wire 解析器](../src/pb/wire.rs) 在 Rust 服务端运行。首版只覆盖 `/wire` 的裸消息与普通未压缩 gRPC 帧。
-- 增加明确的“服务端 / 本地”模式选择；本地模式使用复用或移植现有有界解析核心的浏览器执行方案。先验证 WASM/受维护的解析库与现有 Topcoat 交互和部署流程的兼容性，不手写第二套不一致的解析器。
-- 本地模式的解码、错误与结果渲染不向应用、代理或分析端发送用户载荷、字段值及派生输出；页面和代码资源仍需联网加载，不宣称离线可用。
-- 本地模式也限制输入大小、字段数、递归深度、工作量和展示规模；不自动持久化输入，不在不可用时静默回退服务端提交。
+- `/wire` 显式提供 Server/Local 选择。Server 保留 Topcoat 流程；Local 使用独立纯 DOM 表单和 Web Worker，WASM 直接复用 `src/pb/{codec,frame,wire,limits}.rs`，没有第二套 wire parser。
+- 隔离 PoC 使用同一 parser 源码编译到 `wasm32-unknown-unknown`，Node WebAssembly runtime 已验证 FFI 调用；release WASM 模块实测约 `188 KiB`（未压缩）。
+- Local 首版支持裸消息和 identity/未压缩的普通 gRPC 帧；gzip、gRPC-Web、WASM target 未安装或 Worker 初始化失败时明确显示不可用/错误，绝不静默提交到服务端。
+- Local 输入、选项、解析错误、字段值和派生输出仅留在浏览器；只有 WASM 静态代码 GET，不发 Topcoat runtime POST，不写 URL、localStorage 或 sessionStorage。页面与 WASM 仍需联网，不宣称离线可用。
+- 复用解析器限额：输入字符、payload 字节、字段/结果行、深度、渲染字符和工作量；Worker 750 ms 后可被终止，编辑输入时取消旧任务。未安装 `wasm32-unknown-unknown` 的构建仍可运行 Server 模式，但会禁用 Local 选项。
 
 **建议 Sub-tasks**
 
-1. 先做隔离 PoC，验证可行的浏览器执行、打包体积、解析结果一致性、性能与请求路径；不满足隐私门槛则暂停功能排期。
-2. 接入本地解析模式、明确选择与不可用状态；将当前 wire 结果组件与中英文错误复用到两种模式。
-3. 对浏览器内存与长任务提供有界处理/取消能力，更新提交前提示及隐私说明以准确区分两种模式。
-4. 用 Playwright 拦截网络请求、URL、存储和分析事件，在示例、错误、清空、切换模式及刷新流程验证绝无输入外发或无意持久化。
-5. 比较服务端与本地模式的合成测试向量，覆盖畸形 wire、截断、多个帧及低配置手机视口。
+1. 完成隔离 WASM PoC：共享解析源码在 Node WebAssembly runtime 编译运行，并保留同一 flatten 结果结构。
+2. 接入 Server/Local 明确选择、可选构建 target、嵌入 wasm 静态路由、独立 local 表单与结果视图。
+3. 实现 worker 超时/取消、不可用状态、显式 server 提交与双语隐私说明。
+4. 用 Playwright 拦截 Topcoat runtime POST 和存储，验证本地解析不外发并与服务端模式结果一致。
 
 **验收标准**
 
-- 显式选择本地模式后，提交合成载荷可获得与服务端模式一致的无 Schema 解释；在同一流程中网络请求及 URL 中均没有载荷或派生值。
+- 显式选择本地模式后，提交 raw/identity gRPC 合成载荷可获得与服务端相同 parser 的字段解释；解析请求不产生 Topcoat runtime POST，URL 与浏览器存储均无载荷或派生值。
 - 不支持的浏览器、初始化失败或达到资源上限时显示清晰的中英文提示，不自动改用服务端解析；用户必须显式切回服务端模式才能发送输入。
 - 多次解析、清空、切换语言/模式及刷新后，浏览器持久化存储、日志与分析事件均没有测试载荷；处理大输入后页面仍可操作。
 - Schema 工作区仍明确标为服务端处理，不能让用户误以为全站已完全本地化；本地模式不承诺离线运行。

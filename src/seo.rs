@@ -33,8 +33,8 @@ pub fn page_meta(path: &str) -> PageMeta {
         "/wire" => PageMeta {
             title_zh: "无 Schema protobuf 解码器 | gRPC Toolset",
             title_en: "Schema-free protobuf decoder | gRPC Toolset",
-            description_zh: "在线解析或比较没有 .proto Schema 的 gRPC 和 protobuf 二进制消息，按原始线格式字段和帧查看差异。",
-            description_en: "Inspect or compare gRPC and protobuf binary messages without a .proto schema by frame, field path, occurrence and raw wire bytes.",
+            description_zh: "服务端或浏览器本地解析无 Schema 的 protobuf 消息，也可按原始线格式字段和帧比较载荷。",
+            description_en: "Inspect schema-free protobuf locally in your browser or on the server, and compare payloads by frame, field path, occurrence and raw wire bytes.",
         },
         "/schema" => PageMeta {
             title_zh: "Protobuf Schema 编解码器 | gRPC Toolset",

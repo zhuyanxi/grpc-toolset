@@ -777,6 +777,10 @@ a:hover { text-decoration: underline; }
 .metadata-table { min-width: 680px; }
 .metadata-value { max-width: 420px; overflow-wrap: anywhere; white-space: pre-wrap; }
 
+#wire-server-workflow[hidden], #wire-local-workflow[hidden] { display: none !important; }
+.wire-mode-picker { max-width: 560px; }
+.wire-mode-picker .select { max-width: 420px; }
+
 pre.dump, pre.json {
   margin: 0;
   padding: 11px;

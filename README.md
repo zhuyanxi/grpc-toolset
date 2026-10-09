@@ -3,7 +3,7 @@
 [中文说明](README.zh-CN.md)
 
 A gRPC / protobuf message debugging and processing site built on [Topcoat](https://github.com/tokio-rs/topcoat).
-The entire site is server-rendered in Rust. Interactions use Topcoat signals and shards, with no frontend build step and no WebAssembly.
+The site is server-rendered in Rust. Server workflows use Topcoat signals and shards; the optional `/wire` browser-local mode runs the same bounded Rust parser compiled to WebAssembly in a Web Worker. No separate JavaScript frontend build step is required.
 
 ## Features
 
@@ -11,6 +11,7 @@ The entire site is server-rendered in Rust. Interactions use Topcoat signals and
 
 No proto file is required. Paste a hex or base64 payload and reconstruct its fields from the protobuf wire format:
 
+- Choose server processing or browser-local processing. Local mode runs the shared Rust parser in WASM and is limited to raw messages and uncompressed gRPC frames; it never silently falls back to the server;
 - Automatically detects gRPC framing (`1-byte compression flag + 4-byte big-endian length`) and decodes each frame separately;
 - Inspects pasted gRPC-Web Binary/Text responses, separates data and trailer frames, and never displays trailer values;
 - Decompresses compressed frames with gzip only after explicit encoding selection, within bounded output and expansion-ratio budgets;
@@ -63,7 +64,20 @@ To change the port: `HOST=0.0.0.0 PORT=8080 topcoat dev`
 
 ### Browser regression tests
 
-The GTS-301 Playwright suite starts `cargo run` on `http://127.0.0.1:1234` and uses synthetic payloads and schemas only:
+The GTS-301 Playwright suite starts `cargo run` on `http://127.0.0.1:1234` and uses synthetic payloads and schemas only. To enable local wire processing in a build, install the Rust target first:
+
+```sh
+rustup target add wasm32-unknown-unknown
+npm install
+npx playwright install chromium
+GRPC_TOOLSET_LOCAL_WIRE_WASM=1 npm run test:e2e
+```
+
+If the app was previously built without the target, set `GRPC_TOOLSET_LOCAL_WIRE_WASM=1` on the next `cargo run` or `cargo build` to force Cargo to recheck and embed the parser.
+
+Without that Rust target, the site still builds, but the local mode option is disabled with an explanation. Browser-local mode still downloads the page and WASM code and is not an offline/PWA mode.
+
+For server-mode processing and the rest of the application:
 
 ```sh
 npm install
@@ -75,7 +89,7 @@ The suite covers the wire and Schema workflows, localized navigation, live-regio
 
 ### Data processing and self-hosting
 
-Submitted payloads, `.proto` source, FileDescriptorSet bytes, and JSON are sent to the server for processing when an action is submitted. The application has no accounts, history, or server-side file storage, but deployment infrastructure can still capture request bodies unless it is configured not to. Do not submit secrets, PII, customer data, or unsanitized production traffic. See the in-app [data processing guide](/privacy?lang=en) and the [logging checklist](docs/DATA_HANDLING.md).
+Server-mode payloads, pasted headers/trailers, `.proto` source, FileDescriptorSet bytes, and JSON are sent to the server only when an action is submitted. Browser-local wire mode sends no payload or derived result to the application; it fetches only the static page and WASM code. The application has no accounts, history, or server-side file storage, but deployment infrastructure can still capture server-mode request bodies unless configured not to. Do not submit secrets, PII, customer data, or unsanitized production traffic. See the in-app [data processing guide](/privacy?lang=en) and the [logging checklist](docs/DATA_HANDLING.md).
 
 For sensitive data, run the standalone binary in an environment you control:
 
@@ -91,6 +105,7 @@ The web result paths use bounded product defaults so large or adversarial inputs
 
 - decoded payload: `8 MiB`; submitted text: `16 MiB` characters;
 - metadata inspection: `8 MiB` submitted text and aggregate decoded `-bin` bytes; each metadata line/value is bounded by the field-byte limit, with shared field, row, work and time budgets;
+- browser-local wire mode: shared parser limits of `8 MiB` decoded bytes, `4096` fields/rows, `12` nesting levels, `512 KiB` rendered rows, `4,000,000` work units, and a `750 ms` worker timeout;
 - pasted metadata: `256` non-empty lines per inspection; configurable with `GRPC_TOOLSET_LIMIT_METADATA_LINES`;
 - two-payload comparison: `8 MiB` combined decoded bytes, with shared field, row, rendered-output, work and time budgets;
 - decompressed output across all frames: `8 MiB`; maximum per-frame expansion ratio: `1000:1`;

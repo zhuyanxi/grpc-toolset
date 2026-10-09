@@ -162,8 +162,8 @@ pub async fn data_notice(language: Language) -> Result<impl View> {
             <div class="data-notice-title">(language.text("提交前请阅读数据处理说明", "Read before submitting data"))</div>
             <p>
                 (language.text(
-                    "提交的载荷、Headers/Trailers、Schema 和 JSON 会发送到服务端处理；应用不提供账号、历史记录或文件存储。请先脱敏，不要粘贴密钥、PII 或未脱敏生产流量。",
-                    "Submitted payloads, headers/trailers, schemas, and JSON are sent to the server for processing; the app has no accounts, history, or file storage. Redact data first and never submit secrets, PII, or unsanitized production traffic."
+                    "服务端模式提交的载荷、Headers/Trailers、Schema 和 JSON 会发送到服务端处理；wire 页另有浏览器本地模式。应用不提供账号、历史记录或文件存储。请先脱敏，不要粘贴密钥、PII 或未脱敏生产流量。",
+                    "Inputs submitted in server mode, including payloads, headers/trailers, schemas, and JSON, are sent to the server. Wire decoding also offers a browser-local mode. The app has no accounts, history, or file storage. Redact data first and never submit secrets, PII, or unsanitized production traffic."
                 ))
             </p>
             <a href=(privacy_href)>(language.text("查看完整数据处理说明", "Read the full data processing guide"))</a>

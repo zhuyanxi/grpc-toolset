@@ -22,6 +22,7 @@ const NAV: [(&str, &str, &str); 4] = [
 
 const FOOTER_NOTE_ZH: &str = "无 schema 解析基于线格式启发式推断，结果仅供参考；有 schema 路径由 protox + prost-reflect 动态编译，无需 protoc。";
 const FOOTER_NOTE_EN: &str = "Schema-free parsing uses wire-format heuristics; results are for reference. Schema mode uses protox + prost-reflect dynamic compilation without protoc.";
+const LOCAL_WIRE_CLIENT_SCRIPT: &str = include_str!("local_wire_client.js");
 const INTERACTION_SCRIPT: &str = r#"
 (() => {
     const setStatus = (button, message, success) => {
@@ -335,6 +336,7 @@ async fn root(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
 
                 site_footer(language: language, icp_number: icp_number)
                 <script>(topcoat::view::Unescaped::new_unchecked(INTERACTION_SCRIPT))</script>
+                <script>(topcoat::view::Unescaped::new_unchecked(LOCAL_WIRE_CLIENT_SCRIPT))</script>
             </body>
         </html>
     })

@@ -86,6 +86,7 @@ async fn wire_page(cx: &Cx) -> Result<impl View> {
     let diff_encoding = signal(cx, || "auto".to_owned());
     let diff_framing = signal(cx, || "auto".to_owned());
     let diff_compression = signal(cx, || "identity".to_owned());
+    let local_wire_available = env!("LOCAL_WIRE_WASM_AVAILABLE") == "true";
 
     Ok(view! {
         <div class="page-head">
@@ -98,6 +99,32 @@ async fn wire_page(cx: &Cx) -> Result<impl View> {
             </p>
         </div>
 
+        <div class="field wire-mode-picker">
+            <label class="label" for="wire-processing-mode">(language.text("处理位置", "Processing mode"))</label>
+            <select
+                id="wire-processing-mode"
+                class="select"
+                data-local-available=(if local_wire_available { "true" } else { "false" })
+            >
+                <option value="server">(language.text("服务端处理", "Server processing"))</option>
+                if local_wire_available {
+                    <option value="local">(language.text("浏览器本地处理（WASM）", "Browser-local processing (WASM)"))</option>
+                } else {
+                    <option value="local" disabled="">(language.text("本地解析器未包含在此构建中", "Local parser is not included in this build"))</option>
+                }
+            </select>
+            <span
+                id="wire-processing-mode-note"
+                class="hint"
+                data-server-text=(language.text("服务端模式会在提交后发送载荷；键入草稿不会自动提交。", "Server mode sends the payload only on submit; typing a draft does not submit it."))
+                data-local-text=(language.text("本地模式只在浏览器 Worker 中解析 raw/未压缩 gRPC；不会向应用发送载荷。", "Local mode parses raw/uncompressed gRPC in a browser worker; no payload is sent to the application."))
+                data-unavailable-text=(language.text("此构建未包含本地 WASM 解析器；需安装 wasm32-unknown-unknown target 后重建。", "This build has no local WASM parser; install the wasm32-unknown-unknown target and rebuild."))
+            >
+                (language.text("服务端模式会在提交后发送载荷；键入草稿不会自动提交。", "Server mode sends the payload only on submit; typing a draft does not submit it."))
+            </span>
+        </div>
+
+        <div id="wire-server-workflow">
         <div class="grid">
             <section class="panel">
                 <div class="panel-head">
@@ -319,6 +346,65 @@ async fn wire_page(cx: &Cx) -> Result<impl View> {
                 </div>
             </div>
         </section>
+        </div>
+
+        <div id="wire-local-workflow" class="grid" hidden="">
+            <section class="panel">
+                <div class="panel-head">
+                    <h2 class="panel-title">(language.text("浏览器本地输入", "Browser-local input"))</h2>
+                    <span class="panel-tag">"local"</span>
+                    <button id="wire-local-copy-draft" class="btn btn-sm" type="button">
+                        (language.text("复制服务端草稿到本地", "Copy server draft locally"))
+                    </button>
+                </div>
+                <div class="panel-body">
+                    <p class="hint">(language.text(
+                        "本地模式只支持裸消息与未压缩 gRPC 帧；不支持 gzip 或 gRPC-Web，失败时不会切回服务端。",
+                        "Local mode supports raw messages and uncompressed gRPC frames only; gzip and gRPC-Web are unsupported, with no server fallback."
+                    ))</p>
+                    <div class="field">
+                        <label class="label" for="wire-local-input">(language.text("消息载荷", "Message payload"))</label>
+                        <textarea
+                            id="wire-local-input"
+                            class="textarea tall"
+                            spellcheck="false"
+                            data-submit-target="wire-local-submit"
+                        ></textarea>
+                    </div>
+                    <div class="row-2">
+                        <div class="field">
+                            <label class="label" for="wire-local-encoding">(language.text("输入编码", "Input encoding"))</label>
+                            <select id="wire-local-encoding" class="select">
+                                <option value="auto">(language.text("自动识别", "Auto-detect"))</option>
+                                <option value="hex">"hex"</option>
+                                <option value="base64">"base64"</option>
+                            </select>
+                        </div>
+                        <div class="field">
+                            <label class="label" for="wire-local-framing">(language.text("消息格式", "Message format"))</label>
+                            <select id="wire-local-framing" class="select">
+                                <option value="auto">(language.text("自动识别", "Auto-detect"))</option>
+                                <option value="framed">(language.text("按 gRPC 帧解析", "Parse as gRPC frames"))</option>
+                                <option value="raw">(language.text("当作裸消息", "Treat as raw message"))</option>
+                            </select>
+                        </div>
+                    </div>
+                    <span id="wire-local-copy-status" class="copy-status" role="status" aria-live="polite"></span>
+                    <button id="wire-local-submit" class="btn btn-primary" type="button" aria-controls="wire-local-result-content">
+                        (language.text("本地解析", "Decode locally"))
+                    </button>
+                </div>
+            </section>
+            <section id="wire-local-result" class="panel">
+                <div class="panel-head">
+                    <h2 class="panel-title">(language.text("本地解析结果", "Local decode result"))</h2>
+                    <span class="panel-tag">"worker"</span>
+                </div>
+                <div id="wire-local-result-content" class="panel-body result-region" aria-live="polite" aria-atomic="true">
+                    <div class="empty">(language.text("提交后在浏览器本地显示解析结果。", "Submit to display locally parsed results."))</div>
+                </div>
+            </section>
+        </div>
     })
 }
 

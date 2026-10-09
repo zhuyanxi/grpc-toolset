@@ -78,8 +78,8 @@ async fn home(cx: &Cx) -> Result<impl View> {
             <h1 class="page-title">(language.text("gRPC 消息调试与处理", "gRPC Message Workbench"))</h1>
             <p class="page-sub">
                 (language.text(
-                    "面向 gRPC / protobuf 的线上调试工具。两条路径：没有 proto 时按线格式启发式还原字段树；有 proto 时用动态反射做严格的结构化序列化与反序列化。",
-                    "An online debugger for gRPC / protobuf. Choose wire-format heuristics when you do not have a proto, or strict reflection-based serialization and deserialization when you do."
+                    "面向 gRPC / protobuf 的调试工具。无 Schema 时可选服务端或浏览器本地线格式解析；有 Schema 时使用动态反射编解码。",
+                    "A gRPC / protobuf debugger. Inspect schema-free wire data on the server or locally in your browser, and use dynamic reflection for schema-based codecs."
                 ))
             </p>
         </div>
@@ -101,8 +101,8 @@ async fn home(cx: &Cx) -> Result<impl View> {
                         <strong>(language.text("没有 .proto，检查原始字节", "No .proto, inspect raw bytes"))</strong>
                         <span class="task-card-copy">
                             (language.text(
-                                "粘贴 hex 或 base64，查看 gRPC 帧边界、字段候选，并比较调用前后的载荷。",
-                                "Paste hex or base64 to inspect gRPC frame boundaries and candidate fields, or compare before/after payloads."
+                                    "可在服务端或浏览器本地检查 raw/未压缩 gRPC 载荷，并比较调用前后的字段。",
+                                    "Inspect raw or uncompressed gRPC payloads on the server or locally in your browser, and compare before/after fields."
                             ))
                         </span>
                         <span class="task-card-action">(language.text("打开并载入示例 →", "Open with example →"))</span>
@@ -134,7 +134,7 @@ async fn home(cx: &Cx) -> Result<impl View> {
 
             <section class="panel">
                 <div class="panel-head">
-                    <h2 class="panel-title">(language.text("两条解析路径", "Two decoding paths"))</h2>
+                    <h2 class="panel-title">(language.text("Wire 与 Schema 工作流", "Wire and Schema workflows"))</h2>
                     <span class="panel-tag">"overview"</span>
                 </div>
                 <div class="panel-body">
@@ -147,7 +147,7 @@ async fn home(cx: &Cx) -> Result<impl View> {
                                     "Paste a hex / base64 payload from a capture. The tool reconstructs each field from the protobuf wire format and shows candidate interpretations: uint64 / int64 / zigzag / bool for varints, plus strings, nested messages, and packed arrays for length-delimited values."
                                 ))
                             </p>
-                            <p class="hint">(language.text("适用于：线上抓包、日志里的裸字节、丢失 proto 的历史数据。", "Useful for packet captures, raw bytes in logs, and historical data without a proto."))</p>
+                            <p class="hint">(language.text("Wire 页可选服务端处理，或在浏览器本地处理 raw / 未压缩 gRPC 帧。", "The Wire page offers server processing or browser-local parsing for raw / uncompressed gRPC frames."))</p>
                         </div>
                         <div>
                             <p class="sect-label">(language.text("路径二 · 有 Schema 序列化 / 反序列化", "Path 2 · Schema serialization / deserialization"))</p>

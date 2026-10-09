@@ -3,7 +3,7 @@
 [English version](README.md)
 
 基于 [Topcoat](https://github.com/tokio-rs/topcoat) 的 gRPC / protobuf 消息调试与处理站点。
-全部由 Rust 服务端渲染，交互通过 Topcoat 的 signals + shards 完成，没有前端构建步骤，也没有 wasm。
+页面由 Rust 服务端渲染；服务端工作流使用 Topcoat signals + shards，`/wire` 可选本地模式则在 Web Worker 中运行同一套有界 Rust parser 的 WebAssembly 构建，无需独立 JavaScript 前端构建。
 
 ## 功能
 
@@ -11,6 +11,7 @@
 
 没有 proto 也能读。粘贴 hex 或 base64 载荷，按 protobuf 线格式逐字段还原：
 
+- 可选择服务端或浏览器本地处理；本地模式复用共享 Rust parser 的 WASM，只支持裸消息和未压缩 gRPC 帧，不会静默回退服务端；
 - 自动识别 gRPC 分帧（`1 字节压缩标志 + 4 字节大端长度`），逐帧剥离后分别解析；
 - 显式选择 gzip 后才解压压缩帧，并限制累计解压量和单帧膨胀比；
 - 检查粘贴的 gRPC-Web Binary/Text 响应体，区分数据帧与 trailer 帧，且不展示 trailer 值；
@@ -63,19 +64,24 @@ cargo build --release
 
 ### 浏览器回归测试
 
-GTS-301 的 Playwright 测试会自动在 `http://127.0.0.1:1234` 启动 `cargo run`，只使用合成载荷和 Schema：
+启用浏览器本地解析时，先安装 Rust target；GTS-301 的 Playwright 测试会自动在 `http://127.0.0.1:1234` 启动 `cargo run`，只使用合成载荷和 Schema：
 
 ```sh
+rustup target add wasm32-unknown-unknown
 npm install
 npx playwright install chromium
-npm run test:e2e
+GRPC_TOOLSET_LOCAL_WIRE_WASM=1 npm run test:e2e
 ```
+
+如果之前在未安装 target 时构建过，请在下一次 `cargo run` 或 `cargo build` 设置 `GRPC_TOOLSET_LOCAL_WIRE_WASM=1`，强制 Cargo 重新检查并嵌入 parser。
+
+未安装 Rust target 时，站点仍可构建，但本地模式会禁用并说明原因。浏览器本地模式仍需联网加载页面与 WASM 代码，不代表离线/PWA。
 
 测试覆盖 wire 与 Schema 主流程、双语导航、live region 与表单错误语义、复制和键盘提交、手机字段详情，以及 1440 px、1018 px、390 px 下的页面溢出检查。失败截图和 trace 写入已被 Git 忽略的 `target/playwright`。
 
 ### 数据处理与自托管
 
-点击提交操作后，载荷、`.proto` 源码、FileDescriptorSet 字节和 JSON 会发送到服务端处理。应用没有账号、历史记录或服务端文件存储，但如果部署环境没有关闭请求正文采集，反向代理等基础设施仍可能记录正文。请勿提交密钥、PII、客户数据或未脱敏生产流量。请阅读站内[数据处理说明](/privacy?lang=zh)和[日志检查清单](docs/DATA_HANDLING.md)。
+服务端模式下，点击提交后才会把载荷、Headers/Trailers、`.proto` 源码、FileDescriptorSet 字节和 JSON 发送到服务端。wire 本地模式不会向应用发送载荷或派生结果，只会加载静态页面/WASM 代码。应用没有账号、历史记录或服务端文件存储，但部署基础设施仍可能记录服务端模式请求正文。请勿提交密钥、PII、客户数据或未脱敏生产流量。请阅读站内[数据处理说明](/privacy?lang=zh)和[日志检查清单](docs/DATA_HANDLING.md)。
 
 对于敏感数据，请在你控制的环境中运行 standalone 二进制：
 
@@ -91,6 +97,7 @@ HOST=127.0.0.1 PORT=8080 cargo run
 
 - 解码载荷：`8 MiB`；提交文本：`16 MiB` 字符；
 - Metadata 检查：提交文本和累计解码的 `-bin` 字节各限 `8 MiB`；单行/单值受字段字节上限约束，并共享字段、结果行、工作量和时间预算；
+- 浏览器本地 wire 模式：共享 parser 限制为解码字节 `8 MiB`、字段/结果行各 `4096`、嵌套深度 `12`、渲染行 `512 KiB`、工作量 `4,000,000`，Web Worker 超时 `750 ms`；
 - 粘贴的 Metadata：每次最多 `256` 个非空行，可通过 `GRPC_TOOLSET_LIMIT_METADATA_LINES` 配置；
 - 两份载荷比较：解码字节合计 `8 MiB`，并共享字段、结果行、输出、工作量和时间预算；
 - 所有帧累计解压输出：`8 MiB`；单帧最大膨胀比：`1000:1`；
