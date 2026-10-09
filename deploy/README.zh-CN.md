@@ -186,6 +186,10 @@ Environment=GRPC_TOOLSET_PUBLIC_URL=https://grpc.example.com
 - `RUST_LOG=warn`：避免调试日志意外携带过多请求上下文；
 - `MemoryMax=512M`：为单个服务进程设置基础内存上限，可按实际流量调整。
 
+受控 outbound unary RPC 默认关闭。模板只引用可选的 `/etc/grpc-toolset/rpc-targets.env`；该文件不存在或未设置 `GRPC_TOOLSET_RPC_TARGETS` 时，页面不能发起真实调用。只有完成部署方安全/滥用评审并配置出口网络策略后，才创建该文件并写入严格 JSON allowlist。每个目标必须使用公网数值 IPv4、独立 TLS DNS 名和精确的一元方法名；用户不能输入地址。Bearer token 由调用者在页面逐次提供，不要放进 systemd 环境文件。
+
+示例文件应由部署配置管理创建，并限制为 `root:root`、模式 `0600`。配置格式、字段限制和调用预算见 [GTS-412](../docs/GTS-412-controlled-unary-grpc-client.zh-CN.md)。Caddy、WAF、trace 和错误上报仍必须关闭正文采集。
+
 加载并启动服务：
 
 ```sh

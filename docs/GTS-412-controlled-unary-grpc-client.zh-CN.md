@@ -3,7 +3,7 @@
 | 字段 | 内容 |
 | --- | --- |
 | Issue type | Story |
-| Status | TODO（Icebox，暂不排期） |
+| Status | IMPLEMENTED（默认关闭；公网启用前仍需部署安全/滥用评审） |
 | Epic | 证据驱动的产品扩展（[现有 backlog](JIRA_STORIES.zh-CN.md)） |
 | Priority | P3 远期；扩展排序：远期（1/3） |
 | 建议工作量 | 13 SP，安全方案评审后重估 |
@@ -40,3 +40,17 @@
 
 - 允许任意公网/内网目标的通用代理、账号与长期凭据保管。
 - 客户端流、服务端流与双向流（服务端流的首期方案见 GTS-413）。
+
+**实现与部署边界**
+
+- `GRPC_TOOLSET_RPC_TARGETS` 未设置、为空或无效时，页面禁用真实调用。配置为 JSON 数组，最多 8 个目标；每个目标最多 64 个方法。未知字段、重复 ID、重复/非法方法或任一非法目标都会使整份配置 fail closed。
+- 目标字段为 `id`、`label`、`connectIp`、`port`、`tlsServerName`、`allowedMethods`。`connectIp` 必须是规范形式的公网 IPv4；连接器直接拨号该数值地址，不解析用户或 allowlist DNS。`tlsServerName` 只用于 SNI/证书校验和 HTTP/2 authority。方法格式为 `package.Service/Method`，并且必须同时存在于已应用 Schema 且被该目标允许。
+- 只支持 unary。请求 JSON 和编码消息各最多 64 KiB，Bearer token 最多 4 KiB；响应 protobuf 最多 1 MiB，输出 JSON 最多 2 MiB。连接/TLS 建连超时 2 秒，RPC 超时 5 秒；每进程每目标每分钟最多 5 次，同时最多 4 个调用。没有自动重试。
+- 页面在发送时将已应用 descriptor set、请求 JSON 和可选 token 提交到本站，再经 TLS 调用配置目标。token 输入会在提交后清空；“清除已提交内容”会清除浏览器运行时中的快照。远端 `grpc-message` 不回显，只显示状态码，避免远端错误反射请求或凭据。
+- Ubuntu systemd 模板仅引用可选的 `/etc/grpc-toolset/rpc-targets.env`；模板本身不含目标，因此默认关闭。公网启用前仍需部署方完成出口防火墙、代理日志、滥用与计费审查。
+
+示例（替换为实际测试服务的固定公网 IPv4、TLS 名和方法；不要把 Bearer token 放入部署配置）：
+
+```sh
+GRPC_TOOLSET_RPC_TARGETS='[{"id":"staging","label":"Staging","connectIp":"93.184.216.34","port":443,"tlsServerName":"grpc.example.com","allowedMethods":["helloworld.Greeter/SayHello"]}]'
+```

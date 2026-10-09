@@ -22,6 +22,7 @@ use crate::{
         limits::{LimitReport, ResourceBudget},
         schema as pbs, schema_diff,
     },
+    rpc,
 };
 
 const SAMPLE_PROTO: &str = r#"syntax = "proto3";
@@ -52,6 +53,10 @@ message HelloReply {
   int64 ts = 2;
   repeated HelloRequest history = 3;
 }
+
+service Greeter {
+    rpc SayHello(HelloRequest) returns (HelloReply);
+}
 "#;
 
 const SAMPLE_MESSAGE: &str = "helloworld.HelloReply";
@@ -70,6 +75,19 @@ const SAMPLE_JSON: &str = r#"{
     }
   ]
 }"#;
+const SAMPLE_RPC_JSON: &str = r#"{
+    "name": "Ada",
+    "count": 1,
+    "tags": ["synthetic-test"],
+    "status": "STATUS_OK",
+    "meta": { "region": "test", "score": 1 }
+}"#;
+
+struct RpcMethodOption {
+    full_name: String,
+    request_message: String,
+    response_message: String,
+}
 
 fn schema_sources(files: [(String, String); 4]) -> Vec<pbs::SchemaSource> {
     files
@@ -112,6 +130,24 @@ enum Phase {
 async fn schema_page(cx: &Cx) -> Result<impl View> {
     let language = language_from_request(cx);
     let language_code = signal(cx, || language.code().to_owned());
+    let (rpc_targets, rpc_config_invalid) = match rpc::load_targets() {
+        Ok(targets) => (targets, false),
+        Err(_) => (Vec::new(), true),
+    };
+    let initial_rpc_target = rpc_targets
+        .first()
+        .map(|target| target.id.clone())
+        .unwrap_or_default();
+    let rpc_target = signal(cx, move || initial_rpc_target.clone());
+    let rpc_method = signal(cx, || String::new());
+    let rpc_request_json = signal(cx, || SAMPLE_RPC_JSON.to_owned());
+    let rpc_bearer_token = signal(cx, || String::new());
+    let rpc_call_id = signal(cx, || 0usize);
+    let rpc_target_submitted = signal(cx, || String::new());
+    let rpc_method_submitted = signal(cx, || String::new());
+    let rpc_descriptor_submitted = signal(cx, || String::new());
+    let rpc_json_submitted = signal(cx, || String::new());
+    let rpc_token_submitted = signal(cx, || String::new());
     let schema_mode = signal(cx, || "proto".to_owned());
     let descriptor_set_base64 = signal(cx, || String::new());
     let entry_file = signal(cx, || SAMPLE_FILE_NAME.to_owned());
@@ -152,7 +188,7 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
     // 从而刷新编译结果与消息列表。
     let applied_entry_file_text = applied_entry_file.get();
     let mut compile_budget = ResourceBudget::configured();
-    let (schema_error, messages) = match compile_schema_workspace(
+    let (schema_error, messages, rpc_methods, rpc_descriptor_set) = match compile_schema_workspace(
         &applied_entry_file_text,
         &applied.get(),
         [
@@ -163,15 +199,51 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
         language,
         &mut compile_budget,
     ) {
-        Ok(parsed) => (String::new(), parsed.messages().to_vec()),
+        Ok(parsed) => {
+            let mut rpc_methods = Vec::new();
+            for service in parsed.services() {
+                let service_name = service.full_name().to_owned();
+                for method in service.methods() {
+                    if !method.is_client_streaming() && !method.is_server_streaming() {
+                        rpc_methods.push(RpcMethodOption {
+                            full_name: format!("{service_name}/{}", method.name()),
+                            request_message: method.input().full_name().to_owned(),
+                            response_message: method.output().full_name().to_owned(),
+                        });
+                    }
+                }
+            }
+            let rpc_descriptor_set = if rpc_targets.iter().any(|target| {
+                rpc_methods
+                    .iter()
+                    .any(|method| rpc::is_method_allowed(target, &method.full_name))
+            }) {
+                codec::to_base64(&parsed.descriptor_set_bytes())
+            } else {
+                String::new()
+            };
+            (
+                String::new(),
+                parsed.messages().to_vec(),
+                rpc_methods,
+                rpc_descriptor_set,
+            )
+        }
         Err(err) => (
             format!(
                 "{}: {err}",
                 language.text("schema 编译失败", "Schema compilation failed")
             ),
             Vec::new(),
+            Vec::new(),
+            String::new(),
         ),
     };
+    let has_allowed_rpc_method = rpc_targets.iter().any(|target| {
+        rpc_methods
+            .iter()
+            .any(|method| rpc::is_method_allowed(target, &method.full_name))
+    });
 
     Ok(view! {
         <div class="page-head">
@@ -641,6 +713,172 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
                 </section>
             </div>
 
+            <section id="schema-rpc-call" class="panel">
+                <div class="panel-head">
+                    <h2 class="panel-title">(language.text("调用受控测试服务", "Call an allowlisted test service"))</h2>
+                    <span class="panel-tag">"unary RPC"</span>
+                </div>
+                <div class="panel-body">
+                    <aside id="schema-rpc-data-notice" class="data-notice" role="note">
+                        <div class="data-notice-title">(language.text("真实出站调用", "Real outbound call"))</div>
+                        <p>
+                            (language.text(
+                                "点击发送后，已应用的 Schema、请求 JSON 和可选 Bearer token 会提交到本站，再由本站通过 TLS 转发到部署方预先允许的测试服务。仅使用合成数据；请求、响应和凭据不会写入 URL、历史、缓存或应用日志。",
+                                "When you click Send, the applied schema, request JSON, and optional Bearer token are submitted to this server, which relays one TLS call to a deployment-allowlisted test service. Use synthetic data only; requests, responses, and credentials are not written to URLs, history, cache, or application logs."
+                            ))
+                        </p>
+                    </aside>
+
+                    if rpc_config_invalid {
+                        <div class="banner banner-err" role="alert">
+                            (language.text(
+                                "部署方 RPC allowlist 配置无效，出站调用已禁用。",
+                                "The deployment RPC allowlist is invalid; outbound calls are disabled."
+                            ))
+                        </div>
+                    } else if rpc_targets.is_empty() {
+                        <div class="banner banner-info" role="status">
+                            (language.text(
+                                "此部署未配置 RPC 测试目标，真实调用默认关闭。",
+                                "No RPC test targets are configured; real calls are disabled by default."
+                            ))
+                        </div>
+                    } else if !has_allowed_rpc_method {
+                        <div class="banner banner-info" role="status">
+                            (language.text(
+                                "当前 Schema 没有被目标 allowlist 允许的一元方法。",
+                                "The applied schema has no unary method allowed by a configured target."
+                            ))
+                        </div>
+                    }
+
+                    <div class="row-2">
+                        <div class="field">
+                            <label class="label" for="schema-rpc-target">(language.text("测试目标", "Test target"))</label>
+                            <select
+                                id="schema-rpc-target"
+                                class="select"
+                                disabled=(rpc_config_invalid || rpc_targets.is_empty())
+                                :value=$(rpc_target.get())
+                                @change=$(|e: Event| {
+                                    rpc_target.set(e.target.value);
+                                    rpc_method.set("".to_owned());
+                                })
+                            >
+                                <option value="">(language.text("选择部署方目标", "Select a deployment target"))</option>
+                                for target in rpc_targets.iter() {
+                                    <option value=(target.id.clone())>(target.label.clone())</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="field">
+                            <label class="label" for="schema-rpc-method">(language.text("一元方法", "Unary method"))</label>
+                            <select
+                                id="schema-rpc-method"
+                                class="select"
+                                disabled=(rpc_config_invalid || rpc_targets.is_empty() || !has_allowed_rpc_method)
+                                :value=$(rpc_method.get())
+                                @change=$(|e: Event| rpc_method.set(e.target.value))
+                            >
+                                <option value="">(language.text("选择允许的方法", "Select an allowed method"))</option>
+                                for method in rpc_methods.iter() {
+                                    if rpc_targets.iter().any(|target| {
+                                        target.id == rpc_target.get()
+                                            && rpc::is_method_allowed(target, &method.full_name)
+                                    }) {
+                                        <option value=(method.full_name.clone())>
+                                            (format!("{} ({} -> {})", method.full_name, method.request_message, method.response_message))
+                                        </option>
+                                    }
+                                }
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="field">
+                        <label class="label" for="schema-rpc-json">(language.text("请求 JSON", "Request JSON"))</label>
+                        <textarea
+                            id="schema-rpc-json"
+                            class="textarea tall"
+                            spellcheck="false"
+                            aria-describedby="schema-rpc-hint schema-rpc-result"
+                            data-submit-target="schema-rpc-send"
+                            :value=$(rpc_request_json.get())
+                            @input=$(|e: Event| rpc_request_json.set(e.target.value))
+                        ></textarea>
+                    </div>
+                    <div class="field">
+                        <label class="label" for="schema-rpc-token">(language.text("Bearer token（可选）", "Bearer token (optional)"))</label>
+                        <input
+                            id="schema-rpc-token"
+                            class="input"
+                            type="password"
+                            autocomplete="off"
+                            spellcheck="false"
+                            aria-describedby="schema-rpc-hint"
+                            data-submit-target="schema-rpc-send"
+                            :value=$(rpc_bearer_token.get())
+                            @input=$(|e: Event| rpc_bearer_token.set(e.target.value))
+                        >
+                    </div>
+                    <p id="schema-rpc-hint" class="hint">
+                        (language.text(
+                            "只显示目标 allowlist 与当前 Schema 的交集。连接目标不可编辑；token 仅作为 TLS 请求的 authorization metadata 发送，提交后输入框清空。",
+                            "Only methods allowed by both the target and applied schema are listed. The endpoint is not editable; a token is sent only as TLS authorization metadata, and the password field clears on submit."
+                        ))
+                    </p>
+                    <div class="panel-actions">
+                        <button
+                            id="schema-rpc-send"
+                            class="btn btn-primary"
+                            type="button"
+                            aria-controls="schema-rpc-result"
+                            disabled=(rpc_config_invalid || rpc_targets.is_empty() || !has_allowed_rpc_method || rpc_method.get().is_empty())
+                            @click=$(|_e| {
+                                rpc_target_submitted.set(rpc_target.get());
+                                rpc_method_submitted.set(rpc_method.get());
+                                rpc_descriptor_submitted.set(rpc_descriptor_set.to_owned());
+                                rpc_json_submitted.set(rpc_request_json.get());
+                                rpc_token_submitted.set(rpc_bearer_token.get());
+                                rpc_bearer_token.set("".to_owned());
+                                rpc_call_id.set(rpc_call_id.get() + 1);
+                            })
+                        >
+                            (language.text("发送 unary RPC", "Send unary RPC"))
+                        </button>
+                        <button
+                            id="schema-rpc-clear"
+                            class="btn btn-sm"
+                            type="button"
+                            disabled=(rpc_call_id.get() == 0)
+                            @click=$(|_e| {
+                                rpc_call_id.set(0);
+                                rpc_request_json.set("".to_owned());
+                                rpc_bearer_token.set("".to_owned());
+                                rpc_target_submitted.set("".to_owned());
+                                rpc_method_submitted.set("".to_owned());
+                                rpc_descriptor_submitted.set("".to_owned());
+                                rpc_json_submitted.set("".to_owned());
+                                rpc_token_submitted.set("".to_owned());
+                            })
+                        >
+                            (language.text("清除已提交内容", "Clear submitted data"))
+                        </button>
+                    </div>
+                    <div id="schema-rpc-result" class="result-region" aria-live="polite" aria-atomic="true">
+                        rpc_call_result(
+                            language: $(language_code.get()),
+                            call_id: $(rpc_call_id.get()),
+                            target_id: $(rpc_target_submitted.get()),
+                            method_full_name: $(rpc_method_submitted.get()),
+                            descriptor_set_base64: $(rpc_descriptor_submitted.get()),
+                            json: $(rpc_json_submitted.get()),
+                            bearer_token: $(rpc_token_submitted.get()),
+                        )
+                    </div>
+                </div>
+            </section>
+
             <section id="schema-compatibility" class="panel">
                 <div class="panel-head">
                     <h2 class="panel-title">(language.text("比较 Schema 版本", "Compare schema versions"))</h2>
@@ -702,6 +940,180 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
             </section>
         </div>
     })
+}
+
+#[shard]
+async fn rpc_call_result(
+    language: String,
+    call_id: usize,
+    target_id: String,
+    method_full_name: String,
+    descriptor_set_base64: String,
+    json: String,
+    bearer_token: String,
+) -> Result<impl View> {
+    let language = Language::from_code(&language);
+    let no_submission = call_id == 0;
+    let mut output = None;
+    let mut error_message = String::new();
+    let mut remote_status_code = String::new();
+
+    if !no_submission {
+        let mut budget = ResourceBudget::configured();
+        match compile_schema_workspace(
+            DESCRIPTOR_SET_ENTRY,
+            &descriptor_set_base64,
+            [
+                ("".to_owned(), "".to_owned()),
+                ("".to_owned(), "".to_owned()),
+                ("".to_owned(), "".to_owned()),
+            ],
+            language,
+            &mut budget,
+        ) {
+            Err(_) => {
+                error_message = language
+                    .text(
+                        "已提交的 Schema 无法编译；请重新应用 Schema。",
+                        "The submitted schema could not be compiled; apply it again.",
+                    )
+                    .to_owned();
+            }
+            Ok(schema) => {
+                match rpc::call_unary(&target_id, &method_full_name, &schema, &json, &bearer_token)
+                    .await
+                {
+                    Ok(result) => output = Some(result),
+                    Err(rpc::RpcCallError::RemoteStatus { code }) => {
+                        remote_status_code = code;
+                        error_message = language
+                            .text(
+                                "远端服务返回非成功 gRPC 状态；为避免回显数据，未显示远端错误文本。",
+                                "The remote service returned a non-OK gRPC status. Its error text is omitted to avoid reflecting submitted data.",
+                            )
+                            .to_owned();
+                    }
+                    Err(error) => error_message = rpc_error_text(error, language),
+                }
+            }
+        }
+    }
+
+    let has_output = output.is_some();
+    let response_json = output
+        .as_ref()
+        .map(|result| result.response_json.clone())
+        .unwrap_or_default();
+    let success_summary = output
+        .as_ref()
+        .map(|result| {
+            format!(
+                "{} · gRPC {} · {} bytes sent · {} bytes received",
+                language.text("调用成功", "RPC completed"),
+                result.grpc_code,
+                result.request_bytes,
+                result.response_bytes
+            )
+        })
+        .unwrap_or_default();
+
+    Ok(view! {
+        if no_submission {
+            <p class="hint">(language.text("尚未发送 RPC。", "No RPC has been sent."))</p>
+        } else if has_output {
+            <div class="result-state" role="status">(success_summary)</div>
+            <p class="sect-label">(language.text("响应 JSON", "Response JSON"))</p>
+            <pre id="schema-rpc-response" class="json">(response_json)</pre>
+        } else {
+            <div class="banner banner-err" role="alert">
+                if !remote_status_code.is_empty() {
+                    <strong>(format!("Remote gRPC status: {remote_status_code}"))</strong>
+                }
+                <p>(error_message)</p>
+            </div>
+        }
+    })
+}
+
+fn rpc_error_text(error: rpc::RpcCallError, language: Language) -> String {
+    match error {
+        rpc::RpcCallError::Disabled => language.text(
+            "此部署未启用真实 RPC。",
+            "Real RPC is disabled on this deployment.",
+        ),
+        rpc::RpcCallError::Configuration => language.text(
+            "部署方 RPC allowlist 配置无效。",
+            "The deployment RPC allowlist is invalid.",
+        ),
+        rpc::RpcCallError::TargetUnavailable => language.text(
+            "所选目标不再位于部署方 allowlist 中。",
+            "The selected target is no longer in the deployment allowlist.",
+        ),
+        rpc::RpcCallError::MethodNotAllowed => language.text(
+            "部署方未允许调用此方法。",
+            "The deployment does not allow this method.",
+        ),
+        rpc::RpcCallError::MethodUnavailable => language.text(
+            "当前 Schema 中找不到此方法。",
+            "The current schema does not contain this method.",
+        ),
+        rpc::RpcCallError::StreamingMethod => language.text(
+            "首期仅支持一元 RPC。",
+            "Only unary RPC methods are supported.",
+        ),
+        rpc::RpcCallError::RequestTooLarge => {
+            language.text("请求超过大小上限。", "The request exceeded its size limit.")
+        }
+        rpc::RpcCallError::InvalidRequest => language.text(
+            "请求 JSON 无法按所选输入消息编码。",
+            "Request JSON could not be encoded with the selected input message.",
+        ),
+        rpc::RpcCallError::InvalidCredential => language.text(
+            "Bearer token 格式无效。",
+            "The Bearer token format is invalid.",
+        ),
+        rpc::RpcCallError::RateLimited => language.text(
+            "此测试目标已达到调用频率上限，请稍后再试。",
+            "This test target reached its call-rate limit; try again later.",
+        ),
+        rpc::RpcCallError::Busy => language.text(
+            "RPC 并发额度已满，请稍后再试。",
+            "The RPC concurrency limit is full; try again later.",
+        ),
+        rpc::RpcCallError::ConnectTimeout => language.text(
+            "连接测试目标超时。",
+            "Connecting to the test target timed out.",
+        ),
+        rpc::RpcCallError::ConnectFailed => language.text(
+            "无法连接到测试目标。",
+            "Could not connect to the test target.",
+        ),
+        rpc::RpcCallError::TlsFailure => language.text(
+            "TLS 握手或证书域名校验失败。",
+            "TLS handshake or certificate hostname verification failed.",
+        ),
+        rpc::RpcCallError::CallTimeout => language.text(
+            "RPC 响应超时；未自动重试。",
+            "The RPC response timed out; it was not retried.",
+        ),
+        rpc::RpcCallError::ResponseTooLarge => language.text(
+            "远端响应超过大小上限。",
+            "The remote response exceeded its size limit.",
+        ),
+        rpc::RpcCallError::ResponseDecode => language.text(
+            "远端响应无法按所选输出消息解码。",
+            "The remote response could not be decoded with the selected output message.",
+        ),
+        rpc::RpcCallError::ResponseFormat => language.text(
+            "远端响应无法转换为 JSON。",
+            "The remote response could not be converted to JSON.",
+        ),
+        rpc::RpcCallError::RemoteStatus { .. } => language.text(
+            "远端服务返回非成功 gRPC 状态。",
+            "The remote service returned a non-OK gRPC status.",
+        ),
+    }
+    .to_owned()
 }
 
 #[shard]

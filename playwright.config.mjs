@@ -23,6 +23,7 @@ export default defineConfig({
     url: `${baseURL}/`,
     env: {
       PORT: port,
+      GRPC_TOOLSET_RPC_TARGETS: '',
     },
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,

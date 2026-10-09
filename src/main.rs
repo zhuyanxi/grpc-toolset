@@ -9,6 +9,7 @@ mod i18n;
 mod layout;
 mod pages;
 mod pb;
+mod rpc;
 mod seo;
 mod style;
 

@@ -9,12 +9,17 @@ publish = false
 [dependencies]
 # 固定到 crates.io 发布版本，保证运行时 API 可复现。
 topcoat = "=0.9.0"
-tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync"] }
 
+bytes = "1"
+http = "1"
 prost = "0.14"
 prost-reflect = { version = "0.16", features = ["serde"] }
 prost-types = "0.14"
 protox = "0.9"
+tonic = { version = "=0.14.2", default-features = false, features = ["codegen", "channel", "tls-ring", "tls-webpki-roots"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+tower = { version = "0.5", features = ["util"] }
 
 base64 = "0.22"
 flate2 = "1"
@@ -28,6 +33,9 @@ sha2 = "0.10"
 
 [dev-dependencies]
 criterion = "0.5"
+rcgen = "0.14"
+tokio-stream = { version = "0.1", features = ["net"] }
+tonic = { version = "=0.14.2", default-features = false, features = ["router", "server"] }
 
 [[bench]]
 name = "protobuf"

@@ -51,6 +51,14 @@ impl Schema {
         self.pool.get_message_by_name(name)
     }
 
+    pub fn services(&self) -> Vec<prost_reflect::ServiceDescriptor> {
+        self.pool.services().collect()
+    }
+
+    pub fn descriptor_set_bytes(&self) -> Vec<u8> {
+        self.pool.encode_to_vec()
+    }
+
     pub(crate) fn messages_in_file(
         &self,
         file_name: &str,

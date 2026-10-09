@@ -696,6 +696,36 @@ test.describe('GTS-301 core browser regressions', () => {
     expect(partial.reason).toContain('Result limited');
   });
 
+  test('keeps outbound unary RPC disabled without a deployment allowlist', async ({ page }) => {
+    const runtimePosts = [];
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname === '/_topcoat') {
+        runtimePosts.push(request.url());
+      }
+    });
+
+    await page.goto('/schema?lang=en');
+    await expect(page.locator('#schema-rpc-call'))
+      .toContainText('No RPC test targets are configured');
+    await expect(page.locator('#schema-rpc-target')).toBeDisabled();
+    await expect(page.locator('#schema-rpc-method')).toBeDisabled();
+    await expect(page.locator('#schema-rpc-send')).toBeDisabled();
+    await expect(page.locator('#schema-rpc-data-notice'))
+      .toContainText('Real outbound call');
+    await expect(page.locator('#schema-rpc-result'))
+      .toContainText('No RPC has been sent.');
+
+    const initialRuntimePosts = runtimePosts.length;
+    await page.locator('#schema-rpc-json').fill('{"value":"synthetic"}');
+    await page.locator('#schema-rpc-token').fill('synthetic-token');
+    await page.waitForTimeout(100);
+    expect(runtimePosts).toHaveLength(initialRuntimePosts);
+
+    for (const width of VIEWPORTS) {
+      await expectNoHorizontalOverflow(page, width);
+    }
+  });
+
   test('compiles and uses a temporary multi-file Schema workspace', async ({ page }) => {
     await page.goto('/schema?lang=en');
     await page.locator('#schema-entry-file').fill('main.proto');
