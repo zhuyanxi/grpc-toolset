@@ -11,6 +11,7 @@ pub mod diff;
 pub mod frame;
 pub mod limits;
 pub mod schema;
+pub mod schema_diff;
 pub mod wire;
 
 /// 一个字段的候选解释，用于在界面上并列展示多种解码可能。

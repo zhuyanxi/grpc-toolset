@@ -50,6 +50,23 @@ impl Schema {
     pub fn message(&self, name: &str) -> Option<prost_reflect::MessageDescriptor> {
         self.pool.get_message_by_name(name)
     }
+
+    pub(crate) fn messages_in_file(
+        &self,
+        file_name: &str,
+    ) -> Vec<prost_reflect::MessageDescriptor> {
+        self.pool
+            .all_messages()
+            .filter(|message| message.parent_file().name() == file_name && !message.is_map_entry())
+            .collect()
+    }
+
+    pub(crate) fn enums_in_file(&self, file_name: &str) -> Vec<prost_reflect::EnumDescriptor> {
+        self.pool
+            .all_enums()
+            .filter(|enumeration| enumeration.parent_file().name() == file_name)
+            .collect()
+    }
 }
 
 /// 编译一段 `.proto` 源码。
@@ -81,6 +98,31 @@ pub fn compile_sources_with_budget(
     entry_file: &str,
     language: Language,
     budget: &mut ResourceBudget,
+) -> Result<Schema, String> {
+    compile_sources_inner(sources, entry_file, language, budget, true)
+}
+
+pub(crate) fn compile_for_compatibility_with_budget(
+    source: &str,
+    file_name: &str,
+    language: Language,
+    budget: &mut ResourceBudget,
+) -> Result<Schema, String> {
+    compile_sources_inner(
+        &[SchemaSource::new(file_name, source)],
+        file_name,
+        language,
+        budget,
+        false,
+    )
+}
+
+fn compile_sources_inner(
+    sources: &[SchemaSource],
+    entry_file: &str,
+    language: Language,
+    budget: &mut ResourceBudget,
+    require_message: bool,
 ) -> Result<Schema, String> {
     if sources.is_empty() {
         return Err(language
@@ -147,7 +189,7 @@ pub fn compile_sources_with_budget(
         .checkpoint(1)
         .map_err(|report| report.message(language))?;
 
-    schema_from_pool(pool, language, budget)
+    schema_from_pool(pool, language, budget, require_message)
 }
 
 pub fn compile_descriptor_set_with_budget(
@@ -193,13 +235,14 @@ pub fn compile_descriptor_set_with_budget(
     budget
         .checkpoint(1)
         .map_err(|report| report.message(language))?;
-    schema_from_pool(pool, language, budget)
+    schema_from_pool(pool, language, budget, true)
 }
 
 fn schema_from_pool(
     pool: DescriptorPool,
     language: Language,
     budget: &mut ResourceBudget,
+    require_message: bool,
 ) -> Result<Schema, String> {
     let mut messages = Vec::new();
     for message in pool.all_messages() {
@@ -211,7 +254,7 @@ fn schema_from_pool(
             .map_err(|report| report.message(language))?;
         messages.push(message.full_name().to_owned());
     }
-    if messages.is_empty() {
+    if messages.is_empty() && require_message {
         return Err(language
             .text(
                 "Schema 中没有可用消息",

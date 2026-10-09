@@ -32,6 +32,7 @@ Add up to four `.proto` files with normalized relative paths or import a binary 
 - Serialization: `JSON -> bytes`, with hex and base64 output plus a field structure view;
 - Click a message in the message list to fill the target message name.
 - Import a binary FileDescriptorSet from protoc or Buf build output when source `.proto` files are unavailable.
+- Compare two independently compilable `.proto` versions by message name, field number, and enum value number; findings separate possible wire risks, JSON/source changes, and manual-review cases without promising universal compatibility.
 - Downloads complete JSON, hex, base64, and field rows locally; incomplete raw outputs are not offered as complete files.
 
 ## Running

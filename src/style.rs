@@ -723,6 +723,42 @@ a:hover { text-decoration: underline; }
 .diff-changed { color: var(--warn); }
 .diff-uncertain { color: var(--warn); }
 
+.compatibility-findings { display: grid; gap: 8px; }
+.compatibility-finding {
+  border: 1px solid var(--line-soft);
+  border-radius: 6px;
+  background: var(--bg-elev);
+}
+.compatibility-finding summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px;
+  cursor: pointer;
+}
+.compatibility-finding summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.compatibility-kind { font-weight: 600; }
+.compatibility-path { overflow-wrap: anywhere; color: var(--fg-dim); }
+.compatibility-detail { padding: 0 12px 12px; }
+.compatibility-detail p { margin: 8px 0 0; color: var(--fg-dim); }
+.compatibility-values {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 8px;
+  margin: 0;
+}
+.compatibility-values > div { min-width: 0; }
+.compatibility-values dt { color: var(--fg-faint); font-size: 12px; }
+.compatibility-values dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+.compatibility-values code { white-space: pre-wrap; }
+.compatibility-wire-risk { color: var(--err); }
+.compatibility-review { color: var(--warn); }
+.compatibility-json-change { color: var(--accent); }
+
 pre.dump, pre.json {
   margin: 0;
   padding: 11px;

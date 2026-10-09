@@ -141,8 +141,8 @@ async fn home(cx: &Cx) -> Result<impl View> {
                             <p class="sect-label">(language.text("路径二 · 有 Schema 序列化 / 反序列化", "Path 2 · Schema serialization / deserialization"))</p>
                             <p>
                                 (language.text(
-                                    "添加最多 4 个 .proto 文件并解析工作区内的相对 import，或导入二进制 FileDescriptorSet；工具在内存中处理并完成字节 ↔ JSON 编解码。",
-                                    "Add up to 4 .proto files with workspace-local imports, or import a binary FileDescriptorSet for in-memory bytes ↔ JSON conversion."
+                                    "添加最多 4 个 .proto 文件并解析工作区内的相对 import，或导入二进制 FileDescriptorSet；还可比较两版 Schema 的字段与 wire 风险。",
+                                    "Add up to 4 .proto files with workspace-local imports, import a binary FileDescriptorSet, or compare field and wire risks between schema versions."
                                 ))
                             </p>
                             <p class="hint">(language.text("适用于：接口联调、构造请求体、校验对端返回值。", "Useful for API integration, constructing request bodies, and checking responses."))</p>

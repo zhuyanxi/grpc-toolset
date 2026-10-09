@@ -526,6 +526,77 @@ test.describe('GTS-301 core browser regressions', () => {
     await expect(page.locator('#schema-file-2-name')).toHaveCount(0);
   });
 
+  test('compares schema versions and explains compatibility risks', async ({ page }) => {
+    await page.goto('/schema?lang=en');
+    const oldSchema = [
+      'syntax = "proto3";',
+      'package compatibility;',
+      'enum State { STATE_UNSPECIFIED = 0; STATE_READY = 1; STATE_BUSY = 2; }',
+      'message Request {',
+      '  string old_name = 1;',
+      '  int32 count = 2;',
+      '  repeated int32 values = 3;',
+      '  string alias = 4;',
+      '  map<string, int32> labels = 5;',
+      '  int32 legacy = 6;',
+      '  int32 presence = 7;',
+      '  State state = 8;',
+      '}',
+    ].join('\n');
+    await page.locator('#schema-compat-old').fill(oldSchema);
+    await page.locator('#schema-compat-new').fill(oldSchema);
+    await page.getByRole('button', { name: 'Compare versions' }).click();
+
+    const result = page.locator('#schema-compat-result');
+    await expect(result).toContainText('No detected changes');
+
+    const newSchema = [
+      'syntax = "proto3";',
+      'package compatibility;',
+      'enum State { STATE_UNSPECIFIED = 0; STATE_READY = 2; STATE_DONE = 1; }',
+      'message Request {',
+      '  string new_name = 1;',
+      '  sint32 count = 2;',
+      '  string values = 3;',
+      '  oneof selection { string alias = 4; }',
+      '  map<string, string> labels = 5;',
+      '  string replacement = 6;',
+      '  optional int32 presence = 7;',
+      '  State state = 8;',
+      '}',
+    ].join('\n');
+    await page.locator('#schema-compat-new').fill(newSchema);
+    await page.getByRole('button', { name: 'Compare versions' }).click();
+
+    await expect(result).toContainText('Changes detected');
+    await expect(result.locator('.compatibility-wire-risk').first()).toHaveText('Potential wire risk');
+    await expect(result.locator('.compatibility-json-change').first()).toHaveText('JSON / source-level change');
+    await expect(result.locator('.compatibility-review').first()).toHaveText('Manual review');
+    await expect(result).toContainText('JSON field name changed');
+    await expect(result).toContainText('Field number repurposed');
+    await expect(result).toContainText('Wire type changed');
+    await expect(result).toContainText('Cardinality changed');
+    await expect(result).toContainText('oneof membership changed');
+    await expect(result).toContainText('Map shape changed');
+    await expect(result).toContainText('Presence semantics changed');
+    await expect(result).toContainText('Enum number may be repurposed');
+    await expect(result).toContainText('Enum number changed');
+    const reusedEnumFinding = result.locator('.compatibility-finding')
+      .filter({ hasText: 'compatibility.State #1' });
+    await expect(reusedEnumFinding.locator('.compatibility-wire-risk'))
+      .toHaveText('Potential wire risk');
+
+    await page.locator('#schema-compat-new').fill('this is not a schema');
+    await page.getByRole('button', { name: 'Compare versions' }).click();
+    await expect(result).toContainText('The new schema could not be compiled');
+    await expect(result).not.toContainText('No detected changes');
+    expect(page.url()).not.toContain('compatibility');
+
+    for (const width of VIEWPORTS) {
+      await expectNoHorizontalOverflow(page, width);
+    }
+  });
+
   test('imports a local FileDescriptorSet without uploading until apply', async ({ page }) => {
     const requests = [];
     page.on('request', (request) => requests.push(request.url()));

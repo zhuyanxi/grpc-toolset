@@ -20,7 +20,7 @@ use crate::{
     pb::{
         codec,
         limits::{LimitReport, ResourceBudget},
-        schema as pbs,
+        schema as pbs, schema_diff,
     },
 };
 
@@ -139,6 +139,10 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
 
     let json = signal(cx, || SAMPLE_JSON.to_owned());
     let json_committed = signal(cx, || SAMPLE_JSON.to_owned());
+    let compatibility_old = signal(cx, || String::new());
+    let compatibility_new = signal(cx, || String::new());
+    let compatibility_old_committed = signal(cx, || String::new());
+    let compatibility_new_committed = signal(cx, || String::new());
     let descriptor_max_bytes = ResourceBudget::configured()
         .limits()
         .max_payload_bytes
@@ -636,7 +640,172 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
                     </div>
                 </section>
             </div>
+
+            <section id="schema-compatibility" class="panel">
+                <div class="panel-head">
+                    <h2 class="panel-title">(language.text("比较 Schema 版本", "Compare schema versions"))</h2>
+                    <span class="panel-tag">"compatibility"</span>
+                </div>
+                <div class="panel-body">
+                    data_notice(language: language)
+                    <div class="grid-even">
+                        <div class="field">
+                            <label class="label" for="schema-compat-old">(language.text("旧版 .proto", "Old .proto"))</label>
+                            <textarea
+                                id="schema-compat-old"
+                                class="textarea proto"
+                                spellcheck="false"
+                                aria-describedby="schema-compat-hint schema-compat-result"
+                                data-submit-target="schema-compat-submit"
+                                :value=$(compatibility_old.get())
+                                @input=$(|e: Event| compatibility_old.set(e.target.value))
+                            ></textarea>
+                        </div>
+                        <div class="field">
+                            <label class="label" for="schema-compat-new">(language.text("新版 .proto", "New .proto"))</label>
+                            <textarea
+                                id="schema-compat-new"
+                                class="textarea proto"
+                                spellcheck="false"
+                                aria-describedby="schema-compat-hint schema-compat-result"
+                                data-submit-target="schema-compat-submit"
+                                :value=$(compatibility_new.get())
+                                @input=$(|e: Event| compatibility_new.set(e.target.value))
+                            ></textarea>
+                        </div>
+                    </div>
+                    <p id="schema-compat-hint" class="hint">
+                        (language.text(
+                            "每侧提交一份可独立编译的 .proto；分析按消息全名、字段号和枚举数值匹配。结果是有限规则提示，不构成兼容保证。",
+                            "Submit one independently compilable .proto per side. Analysis matches message names, field numbers, and enum numbers; findings are rule-based guidance, not a compatibility guarantee."
+                        ))
+                    </p>
+                    <button
+                        id="schema-compat-submit"
+                        class="btn btn-primary"
+                        aria-controls="schema-compat-result"
+                        @click=$(|_e| {
+                            compatibility_old_committed.set(compatibility_old.get());
+                            compatibility_new_committed.set(compatibility_new.get());
+                        })
+                    >
+                        (language.text("比较版本", "Compare versions"))
+                    </button>
+                    <div id="schema-compat-result" class="result-region" aria-live="polite" aria-atomic="true">
+                        compatibility_result(
+                            language: $(language_code.get()),
+                            old_source: $(compatibility_old_committed.get()),
+                            new_source: $(compatibility_new_committed.get()),
+                        )
+                    </div>
+                </div>
+            </section>
         </div>
+    })
+}
+
+#[shard]
+async fn compatibility_result(
+    language: String,
+    old_source: String,
+    new_source: String,
+) -> Result<impl View> {
+    let language = Language::from_code(&language);
+    let mut error = String::new();
+    let mut comparison = None;
+
+    if old_source.trim().is_empty() && new_source.trim().is_empty() {
+    } else if old_source.trim().is_empty() {
+        error = language
+            .text("旧版 Schema 不能为空。", "The old schema is required.")
+            .to_owned();
+    } else if new_source.trim().is_empty() {
+        error = language
+            .text("新版 Schema 不能为空。", "The new schema is required.")
+            .to_owned();
+    } else {
+        let mut budget = ResourceBudget::configured();
+        match schema_diff::compare_proto_sources_with_budget(
+            &old_source,
+            &new_source,
+            language,
+            &mut budget,
+        ) {
+            Ok(result) => comparison = Some(result),
+            Err(detail) => error = detail,
+        }
+    }
+
+    let summary = comparison.as_ref().map(|result| {
+        vec![
+            (
+                language.text("旧版消息", "Old messages").to_owned(),
+                result.old_messages.to_string(),
+            ),
+            (
+                language.text("新版消息", "New messages").to_owned(),
+                result.new_messages.to_string(),
+            ),
+            (
+                language.text("旧版枚举", "Old enums").to_owned(),
+                result.old_enums.to_string(),
+            ),
+            (
+                language.text("新版枚举", "New enums").to_owned(),
+                result.new_enums.to_string(),
+            ),
+            (
+                language.text("检测到的变更", "Detected changes").to_owned(),
+                result.findings.len().to_string(),
+            ),
+        ]
+    });
+
+    Ok(view! {
+        if old_source.trim().is_empty() && new_source.trim().is_empty() {
+            <div class="empty">(language.text("输入两个版本并提交比较。", "Enter both schema versions and submit the comparison."))</div>
+        } else if !error.is_empty() {
+            actionable_error(detail: error, language: language)
+        } else if let Some(result) = comparison {
+            <div class=(if result.findings.is_empty() { "result-state result-state-ok" } else { "result-state" }) role="status">
+                (if result.findings.is_empty() {
+                    language.text("未检测到变更（不构成兼容保证）", "No detected changes (not a compatibility guarantee)")
+                } else {
+                    language.text("检测到变更；请逐项核查规则提示", "Changes detected; review each rule-based finding")
+                })
+            </div>
+            if let Some(items) = summary {
+                metrics(items: items)
+            }
+            if result.findings.is_empty() {
+                <div class="empty">(language.text("两份 Schema 在当前检测规则范围内相同。", "The schemas match under the current detection rules."))</div>
+            } else {
+                <div class="compatibility-findings">
+                    for finding in result.findings {
+                        <details class="compatibility-finding">
+                            <summary>
+                                <span class=(format!("badge {}", finding.risk.class()))>(finding.risk.label(language))</span>
+                                <span class="compatibility-kind">(finding.kind.label(language))</span>
+                                <code class="compatibility-path">(finding.path)</code>
+                            </summary>
+                            <div class="compatibility-detail">
+                                <dl class="compatibility-values">
+                                    <div>
+                                        <dt>(language.text("旧版", "Before"))</dt>
+                                        <dd><code>(finding.before)</code></dd>
+                                    </div>
+                                    <div>
+                                        <dt>(language.text("新版", "After"))</dt>
+                                        <dd><code>(finding.after)</code></dd>
+                                    </div>
+                                </dl>
+                                <p>(finding.explanation)</p>
+                            </div>
+                        </details>
+                    }
+                </div>
+            }
+        }
     })
 }
 

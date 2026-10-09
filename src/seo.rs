@@ -39,8 +39,8 @@ pub fn page_meta(path: &str) -> PageMeta {
         "/schema" => PageMeta {
             title_zh: "Protobuf Schema 编解码器 | gRPC Toolset",
             title_en: "Protobuf schema codec | gRPC Toolset",
-            description_zh: "在线添加最多 4 个 .proto 文件或导入二进制 FileDescriptorSet，在内存中完成 protobuf 与 JSON 的序列化和反序列化。",
-            description_en: "Add up to 4 .proto files or import a binary FileDescriptorSet for in-memory protobuf/JSON encoding and decoding.",
+            description_zh: "在线编解码 protobuf 与 JSON，或比较两版 .proto 的字段号、wire 类型、JSON 名和枚举变化风险。",
+            description_en: "Encode/decode protobuf and JSON, or compare field numbers, wire kinds, JSON names and enum risks between .proto versions.",
         },
         "/privacy" => PageMeta {
             title_zh: "数据处理说明 | gRPC Toolset",
