@@ -188,6 +188,80 @@ test.describe('GTS-301 core browser regressions', () => {
     await expectNoHorizontalOverflow(page, 390);
   });
 
+  test('compares wire fields by path, repeated occurrence, and raw bytes', async ({ page }) => {
+    await page.goto('/wire?lang=en');
+    await page.locator('#wire-diff-left').fill('0a 01 61');
+    await page.locator('#wire-diff-right').fill('0a 01 61');
+    await page.getByRole('button', { name: 'Compare payloads' }).click();
+    await expect(page.locator('#wire-diff-result .result-state'))
+      .toContainText('Comparison complete: no differences');
+
+    await page.locator('#wire-diff-left').fill('0a 01 61 0a 01 62 10 01');
+    await page.locator('#wire-diff-right').fill('0a 01 61 0a 01 63 18 01');
+    await page.getByRole('button', { name: 'Compare payloads' }).click();
+
+    const result = page.locator('#wire-diff-result');
+    await expect(result).toContainText('Comparison complete');
+    await expect(result.locator('.diff-unchanged')).toContainText('Unchanged');
+    await expect(result.locator('.diff-changed')).toContainText('Changed');
+    await expect(result.locator('.diff-removed')).toContainText('Removed');
+    await expect(result.locator('.diff-added')).toContainText('Added');
+    await expect(result).toContainText('1[1]');
+    await expect(result).toContainText('1[2]');
+    await expect(result).toContainText('2[1]');
+    await expect(result).toContainText('3[1]');
+
+    await page.locator('#wire-diff-left').fill('0a 02 08 01');
+    await page.locator('#wire-diff-right').fill('0a 02 08 02');
+    await page.getByRole('button', { name: 'Compare payloads' }).click();
+    await expect(result).toContainText('heuristic nesting');
+    await expect(result.locator('.diff-uncertain')).toContainText('Uncertain');
+
+    await page.locator('#wire-diff-left').fill('0a 02 08 01');
+    await page.locator('#wire-diff-right').fill('0a 02 08 01');
+    await page.getByRole('button', { name: 'Compare payloads' }).click();
+    const nestedRow = result.locator('.diff-table tbody tr').filter({ hasText: '1[1].1[1]' });
+    await expect(nestedRow.locator('.diff-uncertain')).toHaveText('Uncertain');
+
+    const leftFrames = Buffer.concat([
+      grpcFrame(Buffer.from([0x0a, 0x01, 0x61]), false),
+      grpcFrame(Buffer.from([0x10, 0x01]), false),
+    ]);
+    const rightFrames = Buffer.concat([
+      grpcFrame(Buffer.from([0x0a, 0x01, 0x61]), false),
+      grpcFrame(Buffer.from([0x10, 0x02]), false),
+    ]);
+    await page.locator('#wire-diff-framing').selectOption('framed');
+    await page.locator('#wire-diff-left').fill(toHex(leftFrames));
+    await page.locator('#wire-diff-right').fill(toHex(rightFrames));
+    await page.getByRole('button', { name: 'Compare payloads' }).click();
+    await expect(result).toContainText('Frame #1');
+    await expect(result).toContainText('L offset 0x8');
+    await expect(result).toContainText('R offset 0x8');
+    await expect(result).toContainText('Absolute offset 0xd');
+    await expect(result.locator('.diff-changed')).toContainText('Changed');
+
+    await page.locator('#wire-diff-framing').selectOption('raw');
+    await page.locator('#wire-diff-left').fill('0a 01 61');
+    await page.locator('#wire-diff-right').fill('0a 05 61');
+    await page.getByRole('button', { name: 'Compare payloads' }).click();
+    await expect(result).toContainText('Comparison incomplete');
+    await expect(result.locator('[role="alert"]').first()).toBeVisible();
+    await expect(result).not.toContainText('Comparison complete: no differences');
+
+    await page.locator('#wire-diff-framing').selectOption('framed');
+    await page.locator('#wire-diff-compression').selectOption('identity');
+    await page.locator('#wire-diff-left').fill('01 00 00 00 01 ff');
+    await page.locator('#wire-diff-right').fill('00 00 00 00 00');
+    await page.getByRole('button', { name: 'Compare payloads' }).click();
+    await expect(result).toContainText('Comparison incomplete');
+    await expect(result).toContainText('Compressed frame was not decompressed');
+
+    for (const width of VIEWPORTS) {
+      await expectNoHorizontalOverflow(page, width);
+    }
+  });
+
   test('inspects gRPC-Web Binary and chunked Text trailers safely', async ({ page }) => {
     const firstMessage = Buffer.from([0x0a, 0x03, 0x6f, 0x6e, 0x65]);
     const secondMessage = Buffer.from([0x0a, 0x03, 0x74, 0x77, 0x6f]);
@@ -204,7 +278,6 @@ test.describe('GTS-301 core browser regressions', () => {
     await page.getByRole('button', { name: 'Decode payload' }).click();
 
     let frames = page.locator('#wire-result-content .frame-block');
-    await expect(page.locator('#wire-result-content')).toContainText('gRPC-Web Binary');
     await expect(page.locator('#wire-result-content')).toContainText('gRPC-Web Binary');
     await expect(frames).toHaveCount(3);
     await expect(frames.nth(0)).toContainText('one');

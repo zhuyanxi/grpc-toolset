@@ -717,6 +717,12 @@ a:hover { text-decoration: underline; }
 .badge-warn { color: var(--warn); border-color: #4a3a12; }
 .badge-err { color: var(--err); border-color: #53242b; }
 
+.diff-unchanged { color: var(--fg-dim); }
+.diff-added { color: var(--ok); }
+.diff-removed { color: var(--err); }
+.diff-changed { color: var(--warn); }
+.diff-uncertain { color: var(--warn); }
+
 pre.dump, pre.json {
   margin: 0;
   padding: 11px;

@@ -7,6 +7,7 @@
 //! - [`schema`]：基于 `.proto` 源码的动态反射编解码。
 
 pub mod codec;
+pub mod diff;
 pub mod frame;
 pub mod limits;
 pub mod schema;

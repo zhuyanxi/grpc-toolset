@@ -100,8 +100,8 @@ async fn home(cx: &Cx) -> Result<impl View> {
                         <strong>(language.text("没有 .proto，检查原始字节", "No .proto, inspect raw bytes"))</strong>
                         <span class="task-card-copy">
                             (language.text(
-                                "粘贴 hex 或 base64，查看 gRPC 帧边界、字段树和候选解释。",
-                                "Paste hex or base64 to inspect gRPC frame boundaries, fields, and candidate readings."
+                                "粘贴 hex 或 base64，查看 gRPC 帧边界、字段候选，并比较调用前后的载荷。",
+                                "Paste hex or base64 to inspect gRPC frame boundaries and candidate fields, or compare before/after payloads."
                             ))
                         </span>
                         <span class="task-card-action">(language.text("打开并载入示例 →", "Open with example →"))</span>

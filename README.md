@@ -21,6 +21,7 @@ No proto file is required. Paste a hex or base64 payload and reconstruct its fie
   - length-delimited -> `string` / `bytes` / nested messages / packed repeated fields;
 - Recursively expands nested messages and groups heuristically, with field paths such as `3.1` and absolute byte offsets;
 - Outputs a raw-byte hexdump for byte-level comparison with packet captures.
+- Compares two payloads by frame, field path, repeated occurrence, and original wire bytes; heuristic nested candidates are marked uncertain.
 - Downloads the current hexdump, base64, and field rows locally; partial field exports include completeness metadata.
 
 ### Path 2: Schema serialization and deserialization (`/schema`)
@@ -84,6 +85,7 @@ Public deployments must configure the reverse proxy, CDN/WAF, error reporting, t
 The web result paths use bounded product defaults so large or adversarial inputs do not create unbounded field tables or output strings:
 
 - decoded payload: `8 MiB`; submitted text: `16 MiB` characters;
+- two-payload comparison: `8 MiB` combined decoded bytes, with shared field, row, rendered-output, work and time budgets;
 - decompressed output across all frames: `8 MiB`; maximum per-frame expansion ratio: `1000:1`;
 - gRPC-Web trailers: `64 KiB` and `256` header lines per request;
 - each schema source: `256 KiB` characters; workspace total: `512 KiB` characters across up to 4 files; submitted JSON: `1 MiB` characters;

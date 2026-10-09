@@ -18,7 +18,7 @@ use crate::{
     },
     i18n::{Language, language_from_request},
     pb::{
-        codec, frame,
+        codec, diff, frame,
         limits::{LimitReport, ResourceBudget},
         wire,
     },
@@ -79,6 +79,13 @@ async fn wire_page(cx: &Cx) -> Result<impl View> {
     let encoding = signal(cx, || "auto".to_owned());
     let framing = signal(cx, || "auto".to_owned());
     let compression = signal(cx, || "identity".to_owned());
+    let diff_left = signal(cx, || String::new());
+    let diff_right = signal(cx, || String::new());
+    let diff_left_committed = signal(cx, || String::new());
+    let diff_right_committed = signal(cx, || String::new());
+    let diff_encoding = signal(cx, || "auto".to_owned());
+    let diff_framing = signal(cx, || "auto".to_owned());
+    let diff_compression = signal(cx, || "identity".to_owned());
 
     Ok(view! {
         <div class="page-head">
@@ -226,6 +233,92 @@ async fn wire_page(cx: &Cx) -> Result<impl View> {
                 </div>
             </section>
         </div>
+
+        <section id="wire-diff" class="panel diff-panel">
+            <div class="panel-head">
+                <h2 class="panel-title">(language.text("比较两份载荷", "Compare two payloads"))</h2>
+                <span class="panel-tag">"diff"</span>
+            </div>
+            <div class="panel-body">
+                data_notice(language: language)
+                <div class="grid-even">
+                    <div class="field">
+                        <label class="label" for="wire-diff-left">(language.text("左侧载荷", "Left payload"))</label>
+                        <textarea
+                            id="wire-diff-left"
+                            class="textarea tall"
+                            spellcheck="false"
+                            data-submit-target="wire-diff-submit"
+                            aria-describedby="wire-diff-hint wire-diff-result"
+                            :value=$(diff_left.get())
+                            @input=$(|e: Event| diff_left.set(e.target.value))
+                        ></textarea>
+                    </div>
+                    <div class="field">
+                        <label class="label" for="wire-diff-right">(language.text("右侧载荷", "Right payload"))</label>
+                        <textarea
+                            id="wire-diff-right"
+                            class="textarea tall"
+                            spellcheck="false"
+                            data-submit-target="wire-diff-submit"
+                            aria-describedby="wire-diff-hint wire-diff-result"
+                            :value=$(diff_right.get())
+                            @input=$(|e: Event| diff_right.set(e.target.value))
+                        ></textarea>
+                    </div>
+                </div>
+                <div class="row-2">
+                    <div class="field">
+                        <label class="label" for="wire-diff-encoding">(language.text("输入编码", "Input encoding"))</label>
+                        <select id="wire-diff-encoding" class="select" :value=$(diff_encoding.get()) @change=$(|e: Event| diff_encoding.set(e.target.value))>
+                            <option value="auto">(language.text("自动识别", "Auto-detect"))</option>
+                            <option value="hex">"hex"</option>
+                            <option value="base64">"base64"</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label class="label" for="wire-diff-framing">(language.text("消息格式", "Message format"))</label>
+                        <select id="wire-diff-framing" class="select" :value=$(diff_framing.get()) @change=$(|e: Event| diff_framing.set(e.target.value))>
+                            <option value="auto">(language.text("自动识别", "Auto-detect"))</option>
+                            <option value="framed">(language.text("按 gRPC 帧解析", "Parse as gRPC frames"))</option>
+                            <option value="raw">(language.text("当作裸消息", "Treat as raw message"))</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label class="label" for="wire-diff-compression">(language.text("压缩编码", "Message encoding"))</label>
+                        <select id="wire-diff-compression" class="select" :value=$(diff_compression.get()) @change=$(|e: Event| diff_compression.set(e.target.value))>
+                            <option value="identity">"identity"</option>
+                            <option value="gzip">"gzip"</option>
+                        </select>
+                    </div>
+                </div>
+                <p id="wire-diff-hint" class="hint">(language.text(
+                    "按字段号路径、重复出现序号和原始线格式字节比较；嵌套候选标为启发式，不代表确定 Schema。",
+                    "Compare by field-number path, occurrence and raw wire bytes. Nested candidates are heuristic, not authoritative schema."
+                ))</p>
+                <button
+                    id="wire-diff-submit"
+                    class="btn btn-primary"
+                    aria-controls="wire-diff-result"
+                    @click=$(|_e| {
+                        diff_left_committed.set(diff_left.get());
+                        diff_right_committed.set(diff_right.get());
+                    })
+                >
+                    (language.text("比较载荷", "Compare payloads"))
+                </button>
+                <div id="wire-diff-result" class="result-region" aria-live="polite" aria-atomic="true">
+                    diff_result(
+                        language: $(language_code.get()),
+                        left_payload: $(diff_left_committed.get()),
+                        right_payload: $(diff_right_committed.get()),
+                        encoding: $(diff_encoding.get()),
+                        framing: $(diff_framing.get()),
+                        compression: $(diff_compression.get()),
+                    )
+                </div>
+            </div>
+        </section>
     })
 }
 
@@ -466,6 +559,206 @@ async fn wire_result(
             },
         }
     })
+}
+
+#[shard]
+async fn diff_result(
+    language: String,
+    left_payload: String,
+    right_payload: String,
+    encoding: String,
+    framing: String,
+    compression: String,
+) -> Result<impl View> {
+    let language = Language::from_code(&language);
+    let mut error = String::new();
+    let mut comparison = None;
+
+    if left_payload.trim().is_empty() && right_payload.trim().is_empty() {
+    } else if left_payload.trim().is_empty() {
+        error = language
+            .text("左侧载荷为空。", "Left input is empty.")
+            .to_owned();
+    } else if right_payload.trim().is_empty() {
+        error = language
+            .text("右侧载荷为空。", "Right input is empty.")
+            .to_owned();
+    } else {
+        let mut budget = ResourceBudget::configured();
+        match diff::compare_payloads(
+            &left_payload,
+            &right_payload,
+            &encoding,
+            &framing,
+            &compression,
+            language,
+            &mut budget,
+        ) {
+            Ok(result) => comparison = Some(result),
+            Err(detail) => error = detail,
+        }
+    }
+
+    let mut summary = Vec::new();
+    let mut differences = 0usize;
+    if let Some(result) = comparison.as_ref() {
+        differences = result
+            .frames
+            .iter()
+            .flat_map(|frame| &frame.fields)
+            .filter(|field| field.status != diff::ChangeKind::Unchanged)
+            .count();
+        let uncertain = result
+            .frames
+            .iter()
+            .flat_map(|frame| &frame.fields)
+            .filter(|field| field.status == diff::ChangeKind::Uncertain)
+            .count();
+        summary = vec![
+            (
+                language.text("左侧格式", "Left format").to_owned(),
+                if result.left_framed {
+                    language.text("gRPC 帧", "gRPC framed").to_owned()
+                } else {
+                    language.text("裸消息", "Raw message").to_owned()
+                },
+            ),
+            (
+                language.text("右侧格式", "Right format").to_owned(),
+                if result.right_framed {
+                    language.text("gRPC 帧", "gRPC framed").to_owned()
+                } else {
+                    language.text("裸消息", "Raw message").to_owned()
+                },
+            ),
+            (
+                language.text("左侧字节", "Left bytes").to_owned(),
+                result.left_bytes.to_string(),
+            ),
+            (
+                language.text("右侧字节", "Right bytes").to_owned(),
+                result.right_bytes.to_string(),
+            ),
+            (
+                language.text("差异字段", "Different fields").to_owned(),
+                differences.to_string(),
+            ),
+            (
+                language.text("不确定项", "Uncertain fields").to_owned(),
+                uncertain.to_string(),
+            ),
+        ];
+    }
+
+    Ok(view! {
+        if left_payload.trim().is_empty() && right_payload.trim().is_empty() {
+            <div class="empty">(language.text(
+                "填写左右两侧载荷后点击「比较载荷」。",
+                "Paste both payloads and click “Compare payloads”."
+            ))</div>
+        } else if !error.is_empty() {
+            actionable_error(detail: error, language: language)
+        } else if let Some(result) = comparison {
+            <div class=(if result.complete { "result-state result-state-ok" } else { "result-state" }) role="status">
+                (if result.complete && differences == 0 {
+                    language.text("比较完成：无差异", "Comparison complete: no differences")
+                } else if result.complete {
+                    language.text("比较完成", "Comparison complete")
+                } else {
+                    language.text("比较不完整", "Comparison incomplete")
+                })
+            </div>
+            metrics(items: summary)
+            if let Some(limit) = result.limit {
+                <div class="banner banner-info" role="status">(limit.message(language))</div>
+            }
+            for frame in result.frames {
+                <section class="diff-frame sect">
+                    <div class="frame-head">
+                        <span>(format!("{} #{}", language.text("帧", "Frame"), frame.index))</span>
+                        <span>(diff_frame_offset(frame.left_offset, language.text("左", "L"), language))</span>
+                        <span>(diff_frame_offset(frame.right_offset, language.text("右", "R"), language))</span>
+                    </div>
+                    if let Some(issue) = frame.left_issue {
+                        actionable_error(detail: format!("{}: {issue}", language.text("左侧", "Left")), language: language)
+                    }
+                    if let Some(issue) = frame.right_issue {
+                        actionable_error(detail: format!("{}: {issue}", language.text("右侧", "Right")), language: language)
+                    }
+                    if frame.fields.is_empty() {
+                        <div class="empty">(language.text("该帧没有可比较的完整字段", "This frame has no complete comparable fields"))</div>
+                    } else {
+                        <div class="table-wrap">
+                            <table class="ftable diff-table">
+                                <thead>
+                                    <tr>
+                                        <th>(language.text("字段路径 / 出现序号", "Field path / occurrence"))</th>
+                                        <th>(language.text("变化", "Change"))</th>
+                                        <th>(language.text("左侧", "Left"))</th>
+                                        <th>(language.text("右侧", "Right"))</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    for field in frame.fields {
+                                        <tr>
+                                            <td class="path">
+                                                (field.path)
+                                                if field.heuristic {
+                                                    <span class="badge">(language.text("启发式嵌套", "heuristic nesting"))</span>
+                                                }
+                                            </td>
+                                            <td><span class=(format!("badge {}", field.status.class()))>(field.status.label(language))</span></td>
+                                            <td>
+                                                if let Some(side) = field.left {
+                                                    <div class="wire">(side.wire.clone())</div>
+                                                    <div class="raw">(diff_field_offset(&side, language))</div>
+                                                    <div class="val">(side.value.clone())</div>
+                                                    <code class="raw">(side.raw_hex.clone())</code>
+                                                } else {
+                                                    <span class="hint">"-"</span>
+                                                }
+                                            </td>
+                                            <td>
+                                                if let Some(side) = field.right {
+                                                    <div class="wire">(side.wire.clone())</div>
+                                                    <div class="raw">(diff_field_offset(&side, language))</div>
+                                                    <div class="val">(side.value.clone())</div>
+                                                    <code class="raw">(side.raw_hex.clone())</code>
+                                                } else {
+                                                    <span class="hint">"-"</span>
+                                                }
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </section>
+            }
+        }
+    })
+}
+
+fn diff_frame_offset(offset: Option<usize>, side: &str, language: Language) -> String {
+    match offset {
+        Some(offset) => format!("{side} {} {offset:#x}", language.text("偏移", "offset")),
+        None => format!("{side} {}", language.text("帧不存在", "frame missing")),
+    }
+}
+
+fn diff_field_offset(field: &diff::FieldSide, language: Language) -> String {
+    match field.offset {
+        Some(offset) => format!(
+            "{} {offset:#x}",
+            language.text("绝对偏移", "Absolute offset")
+        ),
+        None => format!(
+            "{} {:#x}",
+            language.text("解压载荷偏移", "Decoded payload offset"),
+            field.payload_offset
+        ),
+    }
 }
 
 fn frame_status(frame: &FrameOut, language: Language) -> String {
