@@ -35,6 +35,10 @@ Add up to four `.proto` files with normalized relative paths or import a binary 
 - Compare two independently compilable `.proto` versions by message name, field number, and enum value number; findings separate possible wire risks, JSON/source changes, and manual-review cases without promising universal compatibility.
 - Downloads complete JSON, hex, base64, and field rows locally; incomplete raw outputs are not offered as complete files.
 
+### Path 3: gRPC status and metadata inspection (`/metadata`)
+
+Paste line-oriented response headers and trailers, an HTTP status line, or grpcurl's response headers/trailers sections. The inspector keeps HTTP and gRPC status separate, decodes percent-encoded `grpc-message`, and maps known `grpc-status` values. Missing or duplicate statuses are never treated as success. Authorization, cookies, sensitive-name values, and all `-bin` contents are hidden; binary metadata is only base64-validated and counted.
+
 ## Running
 
 ```sh
@@ -86,6 +90,8 @@ Public deployments must configure the reverse proxy, CDN/WAF, error reporting, t
 The web result paths use bounded product defaults so large or adversarial inputs do not create unbounded field tables or output strings:
 
 - decoded payload: `8 MiB`; submitted text: `16 MiB` characters;
+- metadata inspection: `8 MiB` submitted text and aggregate decoded `-bin` bytes; each metadata line/value is bounded by the field-byte limit, with shared field, row, work and time budgets;
+- pasted metadata: `256` non-empty lines per inspection; configurable with `GRPC_TOOLSET_LIMIT_METADATA_LINES`;
 - two-payload comparison: `8 MiB` combined decoded bytes, with shared field, row, rendered-output, work and time budgets;
 - decompressed output across all frames: `8 MiB`; maximum per-frame expansion ratio: `1000:1`;
 - gRPC-Web trailers: `64 KiB` and `256` header lines per request;
@@ -98,7 +104,7 @@ The web result paths use bounded product defaults so large or adversarial inputs
 
 When a budget is reached, parsing stops expanding, already processed rows remain visible, and the UI shows a bilingual limit notice with the processed scope and next step. JSON is never shown as an incomplete document. The time budget is cooperative: synchronous schema compiler and reflection-library calls are not forcibly interrupted in the middle of a call.
 
-Each numeric default can be overridden with the matching `GRPC_TOOLSET_LIMIT_*` environment variable: `INPUT_CHARS`, `PAYLOAD_BYTES`, `DECOMPRESSED_BYTES`, `DECOMPRESSION_RATIO`, `TRAILER_BYTES`, `TRAILER_LINES`, `FIELD_BYTES`, `SCHEMA_CHARS`, `SCHEMA_TOTAL_CHARS`, `SCHEMA_FILES`, `JSON_CHARS`, `FRAMES`, `FIELDS`, `ROWS`, `DEPTH`, `FIELD_CHARS`, `RENDERED_CHARS`, `HEXDUMP_CHARS`, `BASE64_CHARS`, and `WORK_UNITS`. `GRPC_TOOLSET_LIMIT_TIME_MS` overrides the cooperative time budget; set it to `0` to disable that checkpoint.
+Each numeric default can be overridden with the matching `GRPC_TOOLSET_LIMIT_*` environment variable: `INPUT_CHARS`, `PAYLOAD_BYTES`, `DECOMPRESSED_BYTES`, `DECOMPRESSION_RATIO`, `TRAILER_BYTES`, `TRAILER_LINES`, `METADATA_LINES`, `FIELD_BYTES`, `SCHEMA_CHARS`, `SCHEMA_TOTAL_CHARS`, `SCHEMA_FILES`, `JSON_CHARS`, `FRAMES`, `FIELDS`, `ROWS`, `DEPTH`, `FIELD_CHARS`, `RENDERED_CHARS`, `HEXDUMP_CHARS`, `BASE64_CHARS`, and `WORK_UNITS`. `GRPC_TOOLSET_LIMIT_TIME_MS` overrides the cooperative time budget; set it to `0` to disable that checkpoint.
 
 ## Benchmarks
 

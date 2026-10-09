@@ -10,6 +10,7 @@ pub mod codec;
 pub mod diff;
 pub mod frame;
 pub mod limits;
+pub mod metadata;
 pub mod schema;
 pub mod schema_diff;
 pub mod wire;

@@ -72,7 +72,9 @@ function descriptorSetWithStringField() {
 test.describe('GTS-301 core browser regressions', () => {
   test('keeps navigation discoverable and pages within target viewports', async ({ page }) => {
     await page.goto('/?lang=en');
-    await expect(page.locator('.task-card')).toHaveCount(2);
+    await expect(page.locator('.task-card')).toHaveCount(3);
+    await expect(page.getByRole('link', { name: 'Status & Metadata' }))
+      .toHaveAttribute('href', '/metadata?lang=en');
 
     for (const width of VIEWPORTS) {
       await expectNoHorizontalOverflow(page, width);
@@ -96,6 +98,97 @@ test.describe('GTS-301 core browser regressions', () => {
         await expect(page.locator('.nav-menu-toggle')).toBeHidden();
       }
     }
+  });
+
+  test('inspects HTTP and gRPC status metadata with redaction and bounded errors', async ({ page }) => {
+    await page.goto('/metadata?lang=en');
+    const input = page.locator('#metadata-input');
+    const result = page.locator('#metadata-result-content');
+    const binarySecret = Buffer.from('trace-private').toString('base64');
+    await input.fill([
+      'HTTP/2 200 OK',
+      'content-type: application/grpc',
+      'grpc-status: 3',
+      'authorization: Bearer hidden-auth-secret',
+      'cookie: sid=hidden-cookie-secret',
+      'x-api-token: hidden-token-secret',
+      `x-trace-bin: ${binarySecret}`,
+      '',
+      'grpc-status: 14',
+      'grpc-message: upstream%20unavailable',
+    ].join('\n'));
+    await expect(result).toContainText('Paste response headers / trailers');
+    await page.getByRole('button', { name: 'Inspect metadata' }).click();
+    await expect(result).toContainText('HTTP status');
+    await expect(result).toContainText('200');
+    await expect(result).toContainText('UNAVAILABLE (14)');
+    await expect(result).toContainText('upstream unavailable');
+    const statusRows = result.locator('.metadata-table tbody tr').filter({ hasText: 'grpc-status' });
+    await expect(statusRows).toHaveCount(2);
+    await expect(statusRows.nth(0)).toContainText('Headers');
+    await expect(statusRows.nth(1)).toContainText('Trailers');
+    await expect(result).toContainText('value hidden');
+    await expect(result).not.toContainText('hidden-auth-secret');
+    await expect(result).not.toContainText('hidden-cookie-secret');
+    await expect(result).not.toContainText('hidden-token-secret');
+    await expect(result).not.toContainText(binarySecret);
+
+    await input.fill([
+      'Response contents:',
+      '{"message":"ignored response body"}',
+      'Response headers received:',
+      'content-type: application/grpc',
+      'Response trailers received:',
+      'grpc-status: OK',
+    ].join('\n'));
+    await page.getByRole('button', { name: 'Inspect metadata' }).click();
+    await expect(result).toContainText('OK (0)');
+    await expect(result).not.toContainText('ignored response body');
+
+    await input.fill('HTTP status: 200\ncontent-type: application/grpc');
+    await page.getByRole('button', { name: 'Inspect metadata' }).click();
+    await expect(result).toContainText('Missing grpc-status');
+    await expect(result).toContainText('200');
+    await expect(result).not.toContainText('OK (0)');
+
+    await input.fill('Trailers:\ngrpc-status: 99');
+    await page.getByRole('button', { name: 'Inspect metadata' }).click();
+    await expect(result).toContainText('Unknown grpc-status: 99');
+    await expect(result).not.toContainText('OK (0)');
+
+    await input.fill([
+      'Trailers:',
+      'grpc-status: 14',
+      'grpc-status: 99',
+      'grpc-message: bad%2',
+      'x-data-bin: %%%',
+    ].join('\n'));
+    await page.getByRole('button', { name: 'Inspect metadata' }).click();
+    await expect(result).toContainText('Multiple grpc-status values');
+    await expect(
+      result.locator('.metadata-table tbody tr').filter({ hasText: 'grpc-status' }).nth(1),
+    ).toContainText('#2');
+    await expect(result).toContainText('Invalid percent encoding');
+    await expect(result).toContainText('Invalid Base64');
+    await expect(result).not.toContainText('bad%2');
+    await expect(result).not.toContainText('%%%');
+
+    expect(page.url()).not.toContain('hidden');
+    expect(await page.evaluate(() => ({
+      local: localStorage.length,
+      session: sessionStorage.length,
+    }))).toEqual({ local: 0, session: 0 });
+    for (const width of VIEWPORTS) {
+      await expectNoHorizontalOverflow(page, width);
+    }
+
+    await page.goto('/metadata?lang=zh');
+    await page.locator('#metadata-input').fill('HTTP status: 200\nTrailers:\ngrpc-status: 14');
+    await page.getByRole('button', { name: '检查 Metadata' }).click();
+    await expect(page.locator('#metadata-result-content'))
+      .toContainText('检查完成');
+    await expect(page.locator('#metadata-result-content'))
+      .toContainText('UNAVAILABLE (14)');
   });
 
   test('covers wire success, errors, copy feedback, and keyboard submission', async ({

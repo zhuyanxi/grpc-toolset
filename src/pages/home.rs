@@ -70,6 +70,7 @@ const FRAME_DUMP_EN: &str =
 async fn home(cx: &Cx) -> Result<impl View> {
     let language = language_from_request(cx);
     let wire_href = format!("{}&example=1", language_href("/wire", language));
+    let metadata_href = language_href("/metadata", language);
     let schema_href = language_href("/schema", language);
 
     Ok(view! {
@@ -89,7 +90,7 @@ async fn home(cx: &Cx) -> Result<impl View> {
                     <div>
                         <p class="sect-label">(language.text("从任务开始", "Start with a task"))</p>
                         <h2 id="task-picker-title" class="task-picker-title">
-                            (language.text("你手里有 .proto Schema 吗？", "Do you have a .proto schema?"))
+                            (language.text("你要检查哪类 gRPC 线索？", "What kind of gRPC data are you inspecting?"))
                         </h2>
                     </div>
                     <span class="panel-tag">"choose"</span>
@@ -116,6 +117,17 @@ async fn home(cx: &Cx) -> Result<impl View> {
                             ))
                         </span>
                         <span class="task-card-action">(language.text("打开 Schema 工作台 →", "Open schema workbench →"))</span>
+                    </a>
+                    <a class="task-card" href=(metadata_href)>
+                        <span class="task-card-kicker">"03 / metadata"</span>
+                        <strong>(language.text("有 Headers / Trailers，检查状态", "Have headers / trailers, inspect status"))</strong>
+                        <span class="task-card-copy">
+                            (language.text(
+                                "区分 HTTP 与 gRPC 状态，检查 grpc-message 和已脱敏的 metadata。",
+                                "Separate HTTP and gRPC status, inspect grpc-message, and review redacted metadata."
+                            ))
+                        </span>
+                        <span class="task-card-action">(language.text("打开 Metadata 检查器 →", "Open metadata inspector →"))</span>
                     </a>
                 </div>
             </section>

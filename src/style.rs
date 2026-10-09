@@ -759,6 +759,24 @@ a:hover { text-decoration: underline; }
 .compatibility-review { color: var(--warn); }
 .compatibility-json-change { color: var(--accent); }
 
+.metadata-grpc-status {
+  display: grid;
+  gap: 2px;
+  margin: 8px 0;
+  padding: 10px 12px;
+  border-left: 3px solid currentColor;
+  background: var(--bg-elev);
+}
+.metadata-status-label { color: var(--fg-faint); font: 11px var(--mono); }
+.metadata-grpc-status strong { overflow-wrap: anywhere; }
+.metadata-status-ok { color: var(--ok); }
+.metadata-status-error { color: var(--err); }
+.metadata-status-unknown, .metadata-state-limited, .metadata-state-warning { color: var(--warn); }
+.metadata-status-hint { margin: 0 0 10px; }
+.metadata-issues ul { margin: 6px 0 0; padding-left: 20px; }
+.metadata-table { min-width: 680px; }
+.metadata-value { max-width: 420px; overflow-wrap: anywhere; white-space: pre-wrap; }
+
 pre.dump, pre.json {
   margin: 0;
   padding: 11px;

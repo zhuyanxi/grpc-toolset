@@ -32,7 +32,7 @@ async fn privacy_page(cx: &Cx) -> Result<impl View> {
                 </div>
                 <div class="panel-body">
                     <ul class="privacy-list">
-                        <li>(language.text("点击解析、应用 Schema、反序列化、序列化或比较 Schema 版本后，相关输入会通过 Topcoat runtime 发送到服务端计算并渲染结果。仅在点击提交后发送；编辑中的草稿不会因为打字自动提交。", "After you click Decode, Apply schema, Deserialize, Serialize, or Compare versions, the relevant input is sent through the Topcoat runtime for server-side processing and result rendering. Submission happens only after an action; typing a draft does not submit it automatically."))</li>
+                        <li>(language.text("点击解析、检查 Metadata、应用 Schema、反序列化、序列化或比较 Schema 版本后，相关输入会通过 Topcoat runtime 发送到服务端计算并渲染结果。仅在点击提交后发送；编辑中的草稿不会因为打字自动提交。", "After you click Decode, Inspect metadata, Apply schema, Deserialize, Serialize, or Compare versions, the relevant input is sent through the Topcoat runtime for server-side processing and result rendering. Submission happens only after an action; typing a draft does not submit it automatically."))</li>
                         <li>(language.text("当前应用没有账号、历史记录、团队空间或服务端文件存储功能；应用代码不会把载荷、Schema、JSON 或解析结果写入持久化存储。", "The application has no accounts, history, team workspace, or server-side file storage. The application code does not write payloads, schemas, JSON, or decoded results to persistent storage."))</li>
                         <li>(language.text("请求正文会在处理期间存在于服务端运行时内存中；这不等于部署环境不会产生日志或备份，因此请同时阅读下面的部署日志边界。", "Request bodies exist in server runtime memory while being processed. That does not guarantee that a deployment has no logs or backups, so also review the deployment logging boundary below."))</li>
                     </ul>

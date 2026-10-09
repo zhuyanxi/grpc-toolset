@@ -15,6 +15,7 @@ pub enum LimitKind {
     SchemaFileCount,
     TrailerBytes,
     TrailerLines,
+    MetadataLines,
     JsonChars,
     FieldBytes,
     FrameCount,
@@ -42,6 +43,7 @@ impl LimitKind {
             Self::SchemaFileCount => language.text("Schema 文件数", "schema file count"),
             Self::TrailerBytes => language.text("trailer 字节数", "trailer bytes"),
             Self::TrailerLines => language.text("trailer 行数", "trailer line count"),
+            Self::MetadataLines => language.text("Metadata 行数", "metadata lines"),
             Self::JsonChars => language.text("JSON 字符数", "JSON characters"),
             Self::FieldBytes => language.text("单字段字节数", "field bytes"),
             Self::FrameCount => language.text("帧数量", "frame count"),
@@ -96,6 +98,7 @@ pub struct ResourceLimits {
     pub max_schema_files: usize,
     pub max_trailer_bytes: usize,
     pub max_trailer_lines: usize,
+    pub max_metadata_lines: usize,
     pub max_json_chars: usize,
     pub max_frames: usize,
     pub max_fields: usize,
@@ -147,6 +150,10 @@ impl ResourceLimits {
                 "GRPC_TOOLSET_LIMIT_TRAILER_LINES",
                 defaults.max_trailer_lines,
             ),
+            max_metadata_lines: env_usize(
+                "GRPC_TOOLSET_LIMIT_METADATA_LINES",
+                defaults.max_metadata_lines,
+            ),
             max_json_chars: env_usize("GRPC_TOOLSET_LIMIT_JSON_CHARS", defaults.max_json_chars),
             max_frames: env_usize("GRPC_TOOLSET_LIMIT_FRAMES", defaults.max_frames),
             max_fields: env_usize("GRPC_TOOLSET_LIMIT_FIELDS", defaults.max_fields),
@@ -184,6 +191,7 @@ impl Default for ResourceLimits {
             max_schema_files: 4,
             max_trailer_bytes: 64 * 1024,
             max_trailer_lines: 256,
+            max_metadata_lines: 256,
             max_json_chars: 1024 * 1024,
             max_frames: 128,
             max_fields: 4096,
@@ -207,6 +215,7 @@ pub struct ResourceBudget {
     decompressed_bytes: usize,
     trailer_bytes: usize,
     trailer_lines: usize,
+    metadata_lines: usize,
     fields: usize,
     rows: usize,
     rendered_chars: usize,
@@ -233,6 +242,7 @@ impl ResourceBudget {
             decompressed_bytes: 0,
             trailer_bytes: 0,
             trailer_lines: 0,
+            metadata_lines: 0,
             fields: 0,
             rows: 0,
             rendered_chars: 0,
@@ -259,6 +269,7 @@ impl ResourceBudget {
             max_schema_files: usize::MAX,
             max_trailer_bytes: usize::MAX,
             max_trailer_lines: usize::MAX,
+            max_metadata_lines: usize::MAX,
             max_json_chars: usize::MAX,
             max_frames: usize::MAX,
             max_fields: usize::MAX,
@@ -427,6 +438,20 @@ impl ResourceBudget {
             ));
         }
         self.trailer_lines = observed;
+        Ok(())
+    }
+
+    pub fn reserve_metadata_line(&mut self) -> Result<(), LimitReport> {
+        let observed = self.metadata_lines.saturating_add(1);
+        if observed > self.limits.max_metadata_lines {
+            return Err(self.hit(
+                LimitKind::MetadataLines,
+                self.limits.max_metadata_lines,
+                observed,
+                self.metadata_lines,
+            ));
+        }
+        self.metadata_lines = observed;
         Ok(())
     }
 

@@ -13,9 +13,10 @@ use topcoat::{
 use crate::i18n::{Language, language_from_request, language_href};
 use crate::seo::{canonical_url, json_ld, localized_url, page_meta};
 
-const NAV: [(&str, &str, &str); 3] = [
+const NAV: [(&str, &str, &str); 4] = [
     ("/", "概览", "Overview"),
     ("/wire", "无 Schema 解析", "Wire Decoder"),
+    ("/metadata", "状态与 Metadata", "Status & Metadata"),
     ("/schema", "Schema 编解码", "Schema Codec"),
 ];
 

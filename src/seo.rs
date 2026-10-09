@@ -42,6 +42,12 @@ pub fn page_meta(path: &str) -> PageMeta {
             description_zh: "在线编解码 protobuf 与 JSON，或比较两版 .proto 的字段号、wire 类型、JSON 名和枚举变化风险。",
             description_en: "Encode/decode protobuf and JSON, or compare field numbers, wire kinds, JSON names and enum risks between .proto versions.",
         },
+        "/metadata" => PageMeta {
+            title_zh: "gRPC 状态与 Metadata 检查器 | gRPC Toolset",
+            title_en: "gRPC status and metadata inspector | gRPC Toolset",
+            description_zh: "粘贴响应 Headers 与 Trailers，区分 HTTP 状态和 grpc-status，解码 grpc-message，并默认隐藏敏感 Metadata。",
+            description_en: "Inspect pasted response headers and trailers, distinguish HTTP status from grpc-status, decode grpc-message, and redact sensitive metadata by default.",
+        },
         "/privacy" => PageMeta {
             title_zh: "数据处理说明 | gRPC Toolset",
             title_en: "Data processing guide | gRPC Toolset",

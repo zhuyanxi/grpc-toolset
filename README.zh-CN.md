@@ -35,6 +35,10 @@
 - 可比较两份可独立编译的 `.proto`，按消息名、字段号和枚举数值匹配；结果区分潜在 wire 风险、JSON/源码变化与人工核查，不承诺普遍兼容。
 - 可在浏览器本地下载完整 JSON、hex、base64 和字段行；截断的原始输出不会伪装成完整文件。
 
+### 路径三 · gRPC 状态与 Metadata 检查（`/metadata`）
+
+粘贴按行分隔的响应 Headers/Trailers、HTTP 状态行或 grpcurl 的响应 Headers/Trailers 片段。检查器区分 HTTP 与 gRPC 状态，解码百分号编码的 `grpc-message` 并映射已知 `grpc-status`。缺失或重复状态不会被当作成功。Authorization、Cookie、敏感名称字段以及所有 `-bin` 内容均隐藏；二进制 Metadata 只验证 Base64 并统计字节数。
+
 ## 运行
 
 ```sh
@@ -86,6 +90,8 @@ HOST=127.0.0.1 PORT=8080 cargo run
 网页结果路径使用有界的产品默认值，避免大载荷或恶意构造输入生成无界字段表和输出字符串：
 
 - 解码载荷：`8 MiB`；提交文本：`16 MiB` 字符；
+- Metadata 检查：提交文本和累计解码的 `-bin` 字节各限 `8 MiB`；单行/单值受字段字节上限约束，并共享字段、结果行、工作量和时间预算；
+- 粘贴的 Metadata：每次最多 `256` 个非空行，可通过 `GRPC_TOOLSET_LIMIT_METADATA_LINES` 配置；
 - 两份载荷比较：解码字节合计 `8 MiB`，并共享字段、结果行、输出、工作量和时间预算；
 - 所有帧累计解压输出：`8 MiB`；单帧最大膨胀比：`1000:1`；
 - gRPC-Web trailer：每次请求最多 `64 KiB` 和 `256` 行头字段；
@@ -98,7 +104,7 @@ HOST=127.0.0.1 PORT=8080 cargo run
 
 触发预算后，解析会停止继续展开，已处理的字段行仍会保留，界面显示双语限制说明、已处理范围和下一步建议。JSON 不会以不完整文档形式展示。时间预算是协作式检查：Schema 编译器和反射库的同步调用一旦开始，不会在调用中途被强制打断。
 
-每个数值默认值都可以用对应的 `GRPC_TOOLSET_LIMIT_*` 环境变量覆盖：`INPUT_CHARS`、`PAYLOAD_BYTES`、`DECOMPRESSED_BYTES`、`DECOMPRESSION_RATIO`、`TRAILER_BYTES`、`TRAILER_LINES`、`FIELD_BYTES`、`SCHEMA_CHARS`、`SCHEMA_TOTAL_CHARS`、`SCHEMA_FILES`、`JSON_CHARS`、`FRAMES`、`FIELDS`、`ROWS`、`DEPTH`、`FIELD_CHARS`、`RENDERED_CHARS`、`HEXDUMP_CHARS`、`BASE64_CHARS` 和 `WORK_UNITS`。`GRPC_TOOLSET_LIMIT_TIME_MS` 覆盖协作式时间预算，设为 `0` 可关闭该检查点。
+每个数值默认值都可以用对应的 `GRPC_TOOLSET_LIMIT_*` 环境变量覆盖：`INPUT_CHARS`、`PAYLOAD_BYTES`、`DECOMPRESSED_BYTES`、`DECOMPRESSION_RATIO`、`TRAILER_BYTES`、`TRAILER_LINES`、`METADATA_LINES`、`FIELD_BYTES`、`SCHEMA_CHARS`、`SCHEMA_TOTAL_CHARS`、`SCHEMA_FILES`、`JSON_CHARS`、`FRAMES`、`FIELDS`、`ROWS`、`DEPTH`、`FIELD_CHARS`、`RENDERED_CHARS`、`HEXDUMP_CHARS`、`BASE64_CHARS` 和 `WORK_UNITS`。`GRPC_TOOLSET_LIMIT_TIME_MS` 覆盖协作式时间预算，设为 `0` 可关闭该检查点。
 
 ## Benchmark
 
