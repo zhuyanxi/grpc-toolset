@@ -384,6 +384,21 @@ a:hover { text-decoration: underline; }
 .copy-status-ok { color: var(--ok); }
 .copy-status-error { color: var(--err); }
 
+.rpc-stream-status { margin: 10px 0; }
+.rpc-stream-events {
+  display: grid;
+  gap: 0;
+  max-height: 440px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-top: 1px solid var(--line);
+}
+.rpc-stream-item { display: grid; gap: 7px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.rpc-stream-item-head { display: flex; justify-content: space-between; gap: 12px; color: var(--fg-dim); font: 11px var(--mono); }
+.rpc-stream-item pre { max-height: 280px; margin: 0; padding: 8px 10px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--line); border-radius: 4px; background: var(--bg-sunken); color: var(--fg); }
+.rpc-stream-terminal { padding: 10px 0; color: var(--fg-dim); font-size: 12px; }
+.rpc-stream-terminal.is-error { color: var(--err); }
+
 .result-state {
   margin-bottom: 10px;
   color: var(--ok);

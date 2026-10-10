@@ -1,24 +1,33 @@
 use std::{
     collections::{BTreeSet, HashMap, VecDeque},
+    convert::Infallible,
     env, io,
     net::{Ipv4Addr, SocketAddr, SocketAddrV4},
     sync::{Mutex, OnceLock},
     time::{Duration, Instant},
 };
 
-use bytes::Buf;
+use bytes::{Buf, Bytes};
 use http::{Uri, uri::PathAndQuery};
+use http_body::Frame;
+use http_body_util::StreamBody;
 use hyper_util::rt::TokioIo;
 use prost::Message as _;
 use prost_reflect::{DynamicMessage, MessageDescriptor, MethodDescriptor};
-use serde::Deserialize;
-use tokio::{net::TcpStream, sync::Semaphore, time::timeout};
+use serde::{Deserialize, Serialize};
+use tokio::{
+    net::TcpStream,
+    sync::{Semaphore, SemaphorePermit},
+    time::{Instant as TokioInstant, timeout, timeout_at},
+};
+use tonic::codec::Streaming;
 use tonic::{
     Request, Status,
     client::Grpc,
     codec::{Codec, DecodeBuf, Decoder, EncodeBuf, Encoder},
-    transport::{ClientTlsConfig, Endpoint},
+    transport::{Channel, ClientTlsConfig, Endpoint},
 };
+use topcoat::router::Body;
 
 const TARGETS_ENV: &str = "GRPC_TOOLSET_RPC_TARGETS";
 const MAX_CONFIG_BYTES: usize = 16 * 1024;
@@ -29,10 +38,19 @@ const MAX_RPC_REQUEST_BYTES: usize = 64 * 1024;
 const MAX_RPC_RESPONSE_BYTES: usize = 1024 * 1024;
 const MAX_RPC_RESPONSE_JSON_BYTES: usize = 2 * 1024 * 1024;
 const MAX_BEARER_TOKEN_BYTES: usize = 4096;
+const MAX_RPC_STREAM_MESSAGE_BYTES: usize = 64 * 1024;
+const MAX_RPC_STREAM_TOTAL_BYTES: usize = 1024 * 1024;
+const MAX_RPC_STREAM_MESSAGE_JSON_BYTES: usize = 256 * 1024;
+const MAX_RPC_STREAM_TOTAL_JSON_BYTES: usize = 2 * 1024 * 1024;
+const MAX_RPC_STREAM_MESSAGES: usize = 100;
+const MAX_RPC_STREAM_MESSAGES_PER_SECOND: usize = 20;
+const MAX_RPC_STREAM_TRAILER_KEYS: usize = 64;
 const RPC_CALLS_PER_MINUTE: usize = 5;
 const RPC_RATE_WINDOW: Duration = Duration::from_secs(60);
 const RPC_CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 const RPC_CALL_TIMEOUT: Duration = Duration::from_secs(5);
+const RPC_STREAM_SETUP_TIMEOUT: Duration = Duration::from_secs(5);
+const RPC_STREAM_DURATION: Duration = Duration::from_secs(60);
 const MAX_CONCURRENT_RPC_CALLS: usize = 4;
 const RESPONSE_TOO_LARGE_MARKER: &str = "grpc-toolset:response-too-large";
 const RESPONSE_DECODE_MARKER: &str = "grpc-toolset:response-decode-failed";
@@ -241,6 +259,7 @@ pub enum RpcCallError {
     TargetUnavailable,
     MethodNotAllowed,
     MethodUnavailable,
+    NotServerStreaming,
     StreamingMethod,
     RequestTooLarge,
     InvalidRequest,
@@ -258,6 +277,227 @@ pub enum RpcCallError {
 }
 
 static RPC_CONCURRENCY_LIMIT: OnceLock<Semaphore> = OnceLock::new();
+
+#[derive(Serialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum RpcStreamEvent {
+    Started,
+    Message {
+        sequence: usize,
+        message_json: String,
+        message_bytes: usize,
+        total_bytes: usize,
+    },
+    Complete {
+        grpc_code: &'static str,
+        message_count: usize,
+        response_bytes: usize,
+        trailer_count: usize,
+        trailer_names: Vec<String>,
+    },
+    Error {
+        reason: &'static str,
+        grpc_code: Option<String>,
+        message_count: usize,
+        response_bytes: usize,
+        partial: bool,
+    },
+}
+
+pub struct RpcServerStream {
+    streaming: Streaming<DynamicMessage>,
+    permit: SemaphorePermit<'static>,
+    deadline: TokioInstant,
+}
+
+impl RpcServerStream {
+    pub fn into_sse_body(self) -> Body {
+        let events = async_stream::stream! {
+            let RpcServerStream {
+                mut streaming,
+                permit,
+                deadline,
+            } = self;
+            let _permit = permit;
+            let mut message_count = 0usize;
+            let mut response_bytes = 0usize;
+            let mut response_json_bytes = 0usize;
+            let mut rate_window_started = Instant::now();
+            let mut messages_in_rate_window = 0usize;
+
+            yield Ok::<_, Infallible>(Frame::data(encode_sse_event(&RpcStreamEvent::Started)));
+
+            loop {
+                let next = match timeout_at(deadline, streaming.message()).await {
+                    Ok(Ok(next)) => next,
+                    Ok(Err(status)) => {
+                        let (reason, grpc_code) = stream_status_error(status);
+                        yield Ok(Frame::data(encode_sse_event(&RpcStreamEvent::Error {
+                            reason,
+                            grpc_code,
+                            message_count,
+                            response_bytes,
+                            partial: message_count > 0,
+                        })));
+                        break;
+                    }
+                    Err(_) => {
+                        yield Ok(Frame::data(encode_sse_event(&RpcStreamEvent::Error {
+                            reason: "duration-limit",
+                            grpc_code: None,
+                            message_count,
+                            response_bytes,
+                            partial: message_count > 0,
+                        })));
+                        break;
+                    }
+                };
+
+                let Some(message) = next else {
+                    let trailers = match timeout_at(deadline, streaming.trailers()).await {
+                        Ok(Ok(metadata)) => metadata.map(|metadata| {
+                            let trailer_count = metadata.keys_len();
+                            let trailer_names = metadata
+                                .keys()
+                                .take(MAX_RPC_STREAM_TRAILER_KEYS)
+                                .map(|key| match key {
+                                    tonic::metadata::KeyRef::Ascii(name) => name.as_str().to_owned(),
+                                    tonic::metadata::KeyRef::Binary(name) => name.as_str().to_owned(),
+                                })
+                                .collect();
+                            (trailer_count, trailer_names)
+                        }).unwrap_or_default(),
+                        Ok(Err(status)) => {
+                            let (reason, grpc_code) = stream_status_error(status);
+                            yield Ok(Frame::data(encode_sse_event(&RpcStreamEvent::Error {
+                                reason,
+                                grpc_code,
+                                message_count,
+                                response_bytes,
+                                partial: message_count > 0,
+                            })));
+                            break;
+                        }
+                        Err(_) => {
+                            yield Ok(Frame::data(encode_sse_event(&RpcStreamEvent::Error {
+                                reason: "duration-limit",
+                                grpc_code: None,
+                                message_count,
+                                response_bytes,
+                                partial: message_count > 0,
+                            })));
+                            break;
+                        }
+                    };
+                    yield Ok(Frame::data(encode_sse_event(&RpcStreamEvent::Complete {
+                        grpc_code: "OK",
+                        message_count,
+                        response_bytes,
+                        trailer_count: trailers.0,
+                        trailer_names: trailers.1,
+                    })));
+                    break;
+                };
+
+                let message_bytes = message.encoded_len();
+                let message_json = match serde_json::to_string_pretty(&message) {
+                    Ok(json) => json,
+                    Err(_) => {
+                        yield Ok(Frame::data(encode_sse_event(&RpcStreamEvent::Error {
+                            reason: "response-format",
+                            grpc_code: None,
+                            message_count,
+                            response_bytes,
+                            partial: message_count > 0,
+                        })));
+                        break;
+                    }
+                };
+                let now = Instant::now();
+                if now.duration_since(rate_window_started) >= Duration::from_secs(1) {
+                    rate_window_started = now;
+                    messages_in_rate_window = 0;
+                }
+                if let Some(reason) = stream_limit_reason(
+                    message_count,
+                    response_bytes,
+                    response_json_bytes,
+                    messages_in_rate_window,
+                    message_bytes,
+                    message_json.len(),
+                ) {
+                    yield Ok(Frame::data(encode_sse_event(&RpcStreamEvent::Error {
+                        reason,
+                        grpc_code: None,
+                        message_count,
+                        response_bytes,
+                        partial: message_count > 0,
+                    })));
+                    break;
+                }
+
+                message_count += 1;
+                response_bytes += message_bytes;
+                response_json_bytes += message_json.len();
+                messages_in_rate_window += 1;
+                yield Ok(Frame::data(encode_sse_event(&RpcStreamEvent::Message {
+                    sequence: message_count,
+                    message_json,
+                    message_bytes,
+                    total_bytes: response_bytes,
+                })));
+            }
+        };
+
+        Body::new(StreamBody::new(events))
+    }
+}
+
+fn encode_sse_event(event: &RpcStreamEvent) -> Bytes {
+    let payload = serde_json::to_vec(event).unwrap_or_else(|_| b"{}".to_vec());
+    let mut frame = Vec::with_capacity(payload.len().saturating_add(8));
+    frame.extend_from_slice(b"data: ");
+    frame.extend_from_slice(&payload);
+    frame.extend_from_slice(b"\n\n");
+    Bytes::from(frame)
+}
+
+fn stream_status_error(status: Status) -> (&'static str, Option<String>) {
+    match status.message() {
+        RESPONSE_TOO_LARGE_MARKER => ("message-size-limit", None),
+        RESPONSE_DECODE_MARKER => ("response-decode", None),
+        _ => ("remote-status", Some(format!("{:?}", status.code()))),
+    }
+}
+
+fn stream_limit_reason(
+    message_count: usize,
+    response_bytes: usize,
+    response_json_bytes: usize,
+    messages_in_rate_window: usize,
+    message_bytes: usize,
+    message_json_bytes: usize,
+) -> Option<&'static str> {
+    if message_bytes > MAX_RPC_STREAM_MESSAGE_BYTES {
+        Some("message-size-limit")
+    } else if response_bytes.saturating_add(message_bytes) > MAX_RPC_STREAM_TOTAL_BYTES {
+        Some("stream-size-limit")
+    } else if message_json_bytes > MAX_RPC_STREAM_MESSAGE_JSON_BYTES
+        || response_json_bytes.saturating_add(message_json_bytes) > MAX_RPC_STREAM_TOTAL_JSON_BYTES
+    {
+        Some("rendered-size-limit")
+    } else if messages_in_rate_window >= MAX_RPC_STREAM_MESSAGES_PER_SECOND {
+        Some("message-rate-limit")
+    } else if message_count >= MAX_RPC_STREAM_MESSAGES {
+        Some("message-count-limit")
+    } else {
+        None
+    }
+}
 
 pub async fn call_unary(
     target_id: &str,
@@ -310,6 +550,117 @@ pub async fn call_unary(
     .await
 }
 
+pub async fn open_server_stream(
+    target_id: &str,
+    method_full_name: &str,
+    schema: &crate::pb::schema::Schema,
+    json: &str,
+    bearer_token: &str,
+) -> Result<RpcServerStream, RpcCallError> {
+    if json.len() > MAX_RPC_JSON_BYTES {
+        return Err(RpcCallError::RequestTooLarge);
+    }
+    if !valid_bearer_token(bearer_token) {
+        return Err(RpcCallError::InvalidCredential);
+    }
+
+    let targets = load_targets().map_err(|_| RpcCallError::Configuration)?;
+    if targets.is_empty() {
+        return Err(RpcCallError::Disabled);
+    }
+    let target = targets
+        .into_iter()
+        .find(|target| target.id == target_id)
+        .ok_or(RpcCallError::TargetUnavailable)?;
+    if !is_method_allowed(&target, method_full_name) {
+        return Err(RpcCallError::MethodNotAllowed);
+    }
+
+    let method = find_method(schema, method_full_name).ok_or(RpcCallError::MethodUnavailable)?;
+    if method.is_client_streaming() || !method.is_server_streaming() {
+        return Err(RpcCallError::NotServerStreaming);
+    }
+
+    let request_message = parse_request_message(method.input(), json)?;
+    let tls_config = ClientTlsConfig::new()
+        .domain_name(target.tls_server_name.clone())
+        .with_webpki_roots();
+    open_prepared_server_stream(
+        &target,
+        method_full_name,
+        method,
+        request_message,
+        bearer_token,
+        tls_config,
+    )
+    .await
+}
+
+async fn open_prepared_server_stream(
+    target: &RpcTarget,
+    method_full_name: &str,
+    method: MethodDescriptor,
+    request_message: DynamicMessage,
+    bearer_token: &str,
+    tls_config: ClientTlsConfig,
+) -> Result<RpcServerStream, RpcCallError> {
+    if !is_method_allowed(target, method_full_name) {
+        return Err(RpcCallError::MethodNotAllowed);
+    }
+    if method.is_client_streaming() || !method.is_server_streaming() {
+        return Err(RpcCallError::NotServerStreaming);
+    }
+    if !valid_bearer_token(bearer_token) {
+        return Err(RpcCallError::InvalidCredential);
+    }
+    if request_message.encoded_len() > MAX_RPC_REQUEST_BYTES {
+        return Err(RpcCallError::RequestTooLarge);
+    }
+
+    let permit = RPC_CONCURRENCY_LIMIT
+        .get_or_init(|| Semaphore::new(MAX_CONCURRENT_RPC_CALLS))
+        .try_acquire()
+        .map_err(|_| RpcCallError::Busy)?;
+    reserve_call_slot(&target.id).map_err(|_| RpcCallError::RateLimited)?;
+    let channel = connect_pinned_channel(target, tls_config, None).await?;
+    let path = PathAndQuery::try_from(format!("/{method_full_name}"))
+        .map_err(|_| RpcCallError::MethodUnavailable)?;
+    let mut request = Request::new(request_message);
+    if !bearer_token.is_empty() {
+        let value = tonic::metadata::MetadataValue::try_from(format!("Bearer {bearer_token}"))
+            .map_err(|_| RpcCallError::InvalidCredential)?;
+        request.metadata_mut().insert("authorization", value);
+    }
+
+    let mut grpc = Grpc::new(channel)
+        .max_encoding_message_size(MAX_RPC_REQUEST_BYTES)
+        .max_decoding_message_size(MAX_RPC_RESPONSE_BYTES);
+    let response = timeout(RPC_STREAM_SETUP_TIMEOUT, async {
+        grpc.ready()
+            .await
+            .map_err(|_| RpcCallError::ConnectFailed)?;
+        grpc.server_streaming(
+            request,
+            path,
+            DynamicCodec {
+                decode: method.output(),
+                max_decode_bytes: MAX_RPC_STREAM_MESSAGE_BYTES,
+                max_encode_bytes: MAX_RPC_REQUEST_BYTES,
+            },
+        )
+        .await
+        .map_err(map_status)
+    })
+    .await
+    .map_err(|_| RpcCallError::CallTimeout)??;
+
+    Ok(RpcServerStream {
+        streaming: response.into_inner(),
+        permit,
+        deadline: TokioInstant::now() + RPC_STREAM_DURATION,
+    })
+}
+
 async fn call_prepared_unary(
     target: &RpcTarget,
     method_full_name: &str,
@@ -335,42 +686,7 @@ async fn call_prepared_unary(
         .map_err(|_| RpcCallError::Busy)?;
     reserve_call_slot(&target.id).map_err(|_| RpcCallError::RateLimited)?;
 
-    let endpoint_uri = format!(
-        "https://{}:{}",
-        target.tls_server_name,
-        target.address.port()
-    );
-    let endpoint = Endpoint::from_shared(endpoint_uri)
-        .map_err(|_| RpcCallError::Configuration)?
-        .connect_timeout(RPC_CONNECT_TIMEOUT)
-        .timeout(RPC_CALL_TIMEOUT)
-        .tls_config(tls_config)
-        .map_err(|_| RpcCallError::TlsFailure)?;
-
-    let socket = timeout(
-        RPC_CONNECT_TIMEOUT,
-        TcpStream::connect(SocketAddr::V4(target.address)),
-    )
-    .await
-    .map_err(|_| RpcCallError::ConnectTimeout)?
-    .map_err(|_| RpcCallError::ConnectFailed)?;
-
-    let mut socket = Some(socket);
-    let connector = tower::service_fn(move |_uri: Uri| {
-        let socket = socket.take();
-        async move {
-            socket
-                .map(TokioIo::new)
-                .ok_or_else(|| io::Error::other("one-shot RPC connector was reused"))
-        }
-    });
-    let channel = timeout(
-        RPC_CONNECT_TIMEOUT,
-        endpoint.connect_with_connector(connector),
-    )
-    .await
-    .map_err(|_| RpcCallError::TlsFailure)?
-    .map_err(|_| RpcCallError::TlsFailure)?;
+    let channel = connect_pinned_channel(target, tls_config, Some(RPC_CALL_TIMEOUT)).await?;
 
     let path = PathAndQuery::try_from(format!("/{method_full_name}"))
         .map_err(|_| RpcCallError::MethodUnavailable)?;
@@ -393,7 +709,9 @@ async fn call_prepared_unary(
             request,
             path,
             DynamicCodec {
-                response: method.output(),
+                decode: method.output(),
+                max_decode_bytes: MAX_RPC_RESPONSE_BYTES,
+                max_encode_bytes: MAX_RPC_REQUEST_BYTES,
             },
         ),
     )
@@ -417,6 +735,51 @@ async fn call_prepared_unary(
         request_bytes,
         response_bytes,
     })
+}
+
+async fn connect_pinned_channel(
+    target: &RpcTarget,
+    tls_config: ClientTlsConfig,
+    request_timeout: Option<Duration>,
+) -> Result<Channel, RpcCallError> {
+    let endpoint_uri = format!(
+        "https://{}:{}",
+        target.tls_server_name,
+        target.address.port()
+    );
+    let mut endpoint = Endpoint::from_shared(endpoint_uri)
+        .map_err(|_| RpcCallError::Configuration)?
+        .connect_timeout(RPC_CONNECT_TIMEOUT)
+        .tls_config(tls_config)
+        .map_err(|_| RpcCallError::TlsFailure)?;
+    if let Some(request_timeout) = request_timeout {
+        endpoint = endpoint.timeout(request_timeout);
+    }
+
+    let socket = timeout(
+        RPC_CONNECT_TIMEOUT,
+        TcpStream::connect(SocketAddr::V4(target.address)),
+    )
+    .await
+    .map_err(|_| RpcCallError::ConnectTimeout)?
+    .map_err(|_| RpcCallError::ConnectFailed)?;
+
+    let mut socket = Some(socket);
+    let connector = tower::service_fn(move |_uri: Uri| {
+        let socket = socket.take();
+        async move {
+            socket
+                .map(TokioIo::new)
+                .ok_or_else(|| io::Error::other("one-shot RPC connector was reused"))
+        }
+    });
+    timeout(
+        RPC_CONNECT_TIMEOUT,
+        endpoint.connect_with_connector(connector),
+    )
+    .await
+    .map_err(|_| RpcCallError::TlsFailure)?
+    .map_err(|_| RpcCallError::TlsFailure)
 }
 
 fn find_method(
@@ -471,7 +834,9 @@ fn map_status(status: Status) -> RpcCallError {
 
 #[derive(Clone)]
 struct DynamicCodec {
-    response: MessageDescriptor,
+    decode: MessageDescriptor,
+    max_decode_bytes: usize,
+    max_encode_bytes: usize,
 }
 
 impl Codec for DynamicCodec {
@@ -481,15 +846,22 @@ impl Codec for DynamicCodec {
     type Decoder = DynamicDecoder;
 
     fn encoder(&mut self) -> Self::Encoder {
-        DynamicEncoder
+        DynamicEncoder {
+            max_bytes: self.max_encode_bytes,
+        }
     }
 
     fn decoder(&mut self) -> Self::Decoder {
-        DynamicDecoder(self.response.clone())
+        DynamicDecoder {
+            descriptor: self.decode.clone(),
+            max_bytes: self.max_decode_bytes,
+        }
     }
 }
 
-struct DynamicEncoder;
+struct DynamicEncoder {
+    max_bytes: usize,
+}
 
 impl Encoder for DynamicEncoder {
     type Item = DynamicMessage;
@@ -500,9 +872,9 @@ impl Encoder for DynamicEncoder {
         item: Self::Item,
         destination: &mut EncodeBuf<'_>,
     ) -> Result<(), Self::Error> {
-        if item.encoded_len() > MAX_RPC_REQUEST_BYTES {
+        if item.encoded_len() > self.max_bytes {
             return Err(Status::resource_exhausted(
-                "RPC request exceeded its size limit",
+                "RPC message exceeded its size limit",
             ));
         }
         item.encode(destination)
@@ -510,17 +882,20 @@ impl Encoder for DynamicEncoder {
     }
 }
 
-struct DynamicDecoder(MessageDescriptor);
+struct DynamicDecoder {
+    descriptor: MessageDescriptor,
+    max_bytes: usize,
+}
 
 impl Decoder for DynamicDecoder {
     type Item = DynamicMessage;
     type Error = Status;
 
     fn decode(&mut self, source: &mut DecodeBuf<'_>) -> Result<Option<Self::Item>, Self::Error> {
-        if source.remaining() > MAX_RPC_RESPONSE_BYTES {
+        if source.remaining() > self.max_bytes {
             return Err(Status::resource_exhausted(RESPONSE_TOO_LARGE_MARKER));
         }
-        DynamicMessage::decode(self.0.clone(), source)
+        DynamicMessage::decode(self.descriptor.clone(), source)
             .map(Some)
             .map_err(|_| Status::data_loss(RESPONSE_DECODE_MARKER))
     }
@@ -529,27 +904,36 @@ impl Decoder for DynamicDecoder {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use http_body_util::BodyExt as _;
     use std::{
         convert::Infallible,
         future::Future,
         pin::Pin,
-        sync::Arc,
+        sync::{
+            Arc,
+            atomic::{AtomicBool, AtomicUsize, Ordering},
+        },
         task::{Context, Poll},
     };
     use tokio::net::TcpListener;
-    use tokio_stream::wrappers::TcpListenerStream;
+    use tokio_stream::wrappers::{ReceiverStream, TcpListenerStream};
     use tonic::{
-        server::{Grpc as ServerGrpc, NamedService, UnaryService},
+        server::{Grpc as ServerGrpc, NamedService, ServerStreamingService, UnaryService},
         transport::{Certificate, Identity, Server, ServerTlsConfig},
     };
 
     const SYNTHETIC_SCHEMA: &str = r#"syntax = "proto3";
 package fixture;
 message EchoRequest { string value = 1; }
-message EchoReply { string value = 1; }
+message EchoReply { int32 sequence = 1; string value = 2; }
 service Echo {
   rpc Call(EchoRequest) returns (EchoReply);
   rpc Reject(EchoRequest) returns (EchoReply);
+    rpc Stream(EchoRequest) returns (stream EchoReply);
+    rpc StreamReject(EchoRequest) returns (stream EchoReply);
+    rpc StreamForever(EchoRequest) returns (stream EchoReply);
+    rpc StreamOversized(EchoRequest) returns (stream EchoReply);
+    rpc StreamAggregate(EchoRequest) returns (stream EchoReply);
 }
 "#;
     const SYNTHETIC_REMOTE_MARKER: &str = "synthetic-secret-marker";
@@ -561,6 +945,8 @@ service Echo {
     struct SyntheticService {
         methods: HashMap<String, MethodDescriptor>,
         observed_authorization: Arc<Mutex<Option<String>>>,
+        stream_cancelled: Arc<AtomicBool>,
+        stream_sent: Arc<AtomicUsize>,
     }
 
     impl NamedService for SyntheticService {
@@ -583,19 +969,126 @@ service Echo {
                 .get(&method_name)
                 .expect("synthetic service received an unknown method")
                 .clone();
-            let handler = SyntheticUnary {
-                response: method.output(),
-                reject: method.name() == "Reject",
-                observed_authorization: Arc::clone(&self.observed_authorization),
-            };
             let mut grpc = ServerGrpc::new(DynamicCodec {
-                response: method.output(),
+                decode: method.input(),
+                max_decode_bytes: MAX_RPC_REQUEST_BYTES,
+                max_encode_bytes: MAX_RPC_RESPONSE_BYTES,
             })
             .max_decoding_message_size(MAX_RPC_REQUEST_BYTES)
             .max_encoding_message_size(MAX_RPC_RESPONSE_BYTES);
 
-            Box::pin(async move { Ok(grpc.unary(handler, request).await) })
+            if method.is_server_streaming() {
+                let handler = SyntheticServerStreaming {
+                    response: method.output(),
+                    mode: match method.name() {
+                        "StreamReject" => SyntheticStreamMode::Reject,
+                        "StreamForever" => SyntheticStreamMode::Forever,
+                        "StreamOversized" => SyntheticStreamMode::Oversized,
+                        "StreamAggregate" => SyntheticStreamMode::Aggregate,
+                        _ => SyntheticStreamMode::Finite,
+                    },
+                    stream_cancelled: Arc::clone(&self.stream_cancelled),
+                    stream_sent: Arc::clone(&self.stream_sent),
+                };
+                Box::pin(async move { Ok(grpc.server_streaming(handler, request).await) })
+            } else {
+                let handler = SyntheticUnary {
+                    response: method.output(),
+                    reject: method.name() == "Reject",
+                    observed_authorization: Arc::clone(&self.observed_authorization),
+                };
+                Box::pin(async move { Ok(grpc.unary(handler, request).await) })
+            }
         }
+    }
+
+    #[derive(Clone, Copy)]
+    enum SyntheticStreamMode {
+        Finite,
+        Reject,
+        Forever,
+        Oversized,
+        Aggregate,
+    }
+
+    struct SyntheticServerStreaming {
+        response: MessageDescriptor,
+        mode: SyntheticStreamMode,
+        stream_cancelled: Arc<AtomicBool>,
+        stream_sent: Arc<AtomicUsize>,
+    }
+
+    impl ServerStreamingService<DynamicMessage> for SyntheticServerStreaming {
+        type Response = DynamicMessage;
+        type ResponseStream = ReceiverStream<Result<DynamicMessage, Status>>;
+        type Future = Pin<
+            Box<dyn Future<Output = Result<tonic::Response<Self::ResponseStream>, Status>> + Send>,
+        >;
+
+        fn call(&mut self, _request: Request<DynamicMessage>) -> Self::Future {
+            let response_descriptor = self.response.clone();
+            let mode = self.mode;
+            let stream_cancelled = Arc::clone(&self.stream_cancelled);
+            let stream_sent = Arc::clone(&self.stream_sent);
+            let (sender, receiver) = tokio::sync::mpsc::channel(1);
+
+            tokio::spawn(async move {
+                let mut sequence = 0usize;
+                loop {
+                    let max_messages = match mode {
+                        SyntheticStreamMode::Finite => 3,
+                        SyntheticStreamMode::Reject | SyntheticStreamMode::Forever => usize::MAX,
+                        SyntheticStreamMode::Oversized => 1,
+                        SyntheticStreamMode::Aggregate => 17,
+                    };
+                    if sequence >= max_messages {
+                        break;
+                    }
+                    sequence += 1;
+                    let value = match mode {
+                        SyntheticStreamMode::Oversized => {
+                            "x".repeat(MAX_RPC_STREAM_MESSAGE_BYTES + 64)
+                        }
+                        SyntheticStreamMode::Aggregate => "x".repeat(62_000),
+                        _ => format!("part-{sequence}"),
+                    };
+                    let json = serde_json::json!({
+                        "sequence": sequence,
+                        "value": value,
+                    })
+                    .to_string();
+                    let message = match parse_request_message(response_descriptor.clone(), &json) {
+                        Ok(message) => message,
+                        Err(_) => {
+                            let _ = sender
+                                .send(Err(Status::internal("invalid synthetic item")))
+                                .await;
+                            return;
+                        }
+                    };
+                    if sender.send(Ok(message)).await.is_err() {
+                        stream_cancelled.store(true, Ordering::SeqCst);
+                        return;
+                    }
+                    stream_sent.fetch_add(1, Ordering::SeqCst);
+                    if matches!(mode, SyntheticStreamMode::Reject) && sequence == 2 {
+                        let _ = sender
+                            .send(Err(Status::permission_denied(SYNTHETIC_REMOTE_MARKER)))
+                            .await;
+                        return;
+                    }
+                }
+            });
+
+            Box::pin(async move { Ok(tonic::Response::new(ReceiverStream::new(receiver))) })
+        }
+    }
+
+    async fn next_sse_event(body: &mut Body) -> Option<serde_json::Value> {
+        let frame = body.frame().await?.ok()?.into_data().ok()?;
+        let text = std::str::from_utf8(&frame).ok()?;
+        let data = text.strip_prefix("data: ")?.trim();
+        serde_json::from_str(data).ok()
     }
 
     struct SyntheticUnary {
@@ -773,6 +1266,45 @@ service Echo {
         );
     }
 
+    #[test]
+    fn server_stream_resource_budgets_cover_each_boundary() {
+        assert_eq!(
+            stream_limit_reason(0, 0, 0, 0, MAX_RPC_STREAM_MESSAGE_BYTES + 1, 0,),
+            Some("message-size-limit")
+        );
+        assert_eq!(
+            stream_limit_reason(0, MAX_RPC_STREAM_TOTAL_BYTES, 0, 0, 1, 0,),
+            Some("stream-size-limit")
+        );
+        assert_eq!(
+            stream_limit_reason(0, 0, 0, 0, 1, MAX_RPC_STREAM_MESSAGE_JSON_BYTES + 1,),
+            Some("rendered-size-limit")
+        );
+        assert_eq!(
+            stream_limit_reason(0, 0, MAX_RPC_STREAM_TOTAL_JSON_BYTES, 0, 1, 1,),
+            Some("rendered-size-limit")
+        );
+        assert_eq!(
+            stream_limit_reason(0, 0, 0, MAX_RPC_STREAM_MESSAGES_PER_SECOND, 1, 1,),
+            Some("message-rate-limit")
+        );
+        assert_eq!(
+            stream_limit_reason(MAX_RPC_STREAM_MESSAGES, 0, 0, 0, 1, 1),
+            Some("message-count-limit")
+        );
+        assert_eq!(
+            stream_limit_reason(
+                0,
+                MAX_RPC_STREAM_TOTAL_BYTES - 1,
+                MAX_RPC_STREAM_TOTAL_JSON_BYTES - 1,
+                0,
+                1,
+                1,
+            ),
+            None
+        );
+    }
+
     #[tokio::test]
     async fn unary_transport_verifies_tls_encodes_dynamic_messages_and_redacts_remote_text() {
         let schema = synthetic_schema();
@@ -783,8 +1315,32 @@ service Echo {
         let methods = HashMap::from([
             ("fixture.Echo/Call".to_owned(), call_method.clone()),
             ("fixture.Echo/Reject".to_owned(), reject_method.clone()),
+            (
+                "fixture.Echo/Stream".to_owned(),
+                find_method(&schema, "fixture.Echo/Stream").expect("stream method"),
+            ),
+            (
+                "fixture.Echo/StreamReject".to_owned(),
+                find_method(&schema, "fixture.Echo/StreamReject").expect("stream rejection method"),
+            ),
+            (
+                "fixture.Echo/StreamForever".to_owned(),
+                find_method(&schema, "fixture.Echo/StreamForever").expect("infinite stream method"),
+            ),
+            (
+                "fixture.Echo/StreamOversized".to_owned(),
+                find_method(&schema, "fixture.Echo/StreamOversized")
+                    .expect("oversized stream method"),
+            ),
+            (
+                "fixture.Echo/StreamAggregate".to_owned(),
+                find_method(&schema, "fixture.Echo/StreamAggregate")
+                    .expect("aggregate stream method"),
+            ),
         ]);
         let observed_authorization = Arc::new(Mutex::new(None));
+        let stream_cancelled = Arc::new(AtomicBool::new(false));
+        let stream_sent = Arc::new(AtomicUsize::new(0));
 
         let certificate = rcgen::generate_simple_self_signed(vec!["grpc.example.test".to_owned()])
             .expect("synthetic certificate should be generated");
@@ -800,6 +1356,8 @@ service Echo {
         let service = SyntheticService {
             methods,
             observed_authorization: Arc::clone(&observed_authorization),
+            stream_cancelled: Arc::clone(&stream_cancelled),
+            stream_sent: Arc::clone(&stream_sent),
         };
         let server = Server::builder()
             .tls_config(ServerTlsConfig::new().identity(identity))
@@ -867,6 +1425,172 @@ service Echo {
             Err(RpcCallError::RemoteStatus { code }) if code == "PermissionDenied"
         ));
         assert!(!format!("{reject_result:?}").contains(SYNTHETIC_REMOTE_MARKER));
+
+        let stream_method = find_method(&schema, "fixture.Echo/Stream")
+            .expect("synthetic server-streaming method should be reflected");
+        let stream_target = synthetic_target(
+            "synthetic-stream",
+            address,
+            "grpc.example.test",
+            &["fixture.Echo/Stream"],
+        );
+        let stream_request = parse_request_message(stream_method.input(), r#"{"value":"stream"}"#)
+            .expect("synthetic stream request should parse");
+        let stream = open_prepared_server_stream(
+            &stream_target,
+            "fixture.Echo/Stream",
+            stream_method,
+            stream_request,
+            "synthetic-stream-token",
+            test_tls_config("grpc.example.test", &certificate_pem),
+        )
+        .await
+        .expect("allowlisted synthetic stream should open");
+        let mut body = stream.into_sse_body();
+        let mut events = Vec::new();
+        while let Some(event) = next_sse_event(&mut body).await {
+            events.push(event);
+        }
+        assert_eq!(
+            events.first().and_then(|event| event["type"].as_str()),
+            Some("started")
+        );
+        let sequences = events
+            .iter()
+            .filter(|event| event["type"] == "message")
+            .filter_map(|event| event["sequence"].as_u64())
+            .collect::<Vec<_>>();
+        assert_eq!(sequences, [1, 2, 3]);
+        assert_eq!(
+            events.last().and_then(|event| event["type"].as_str()),
+            Some("complete")
+        );
+        assert_eq!(
+            events.last().and_then(|event| event["grpcCode"].as_str()),
+            Some("OK")
+        );
+        assert_eq!(
+            events
+                .last()
+                .and_then(|event| event["messageCount"].as_u64()),
+            Some(3)
+        );
+
+        let stream_reject_method = find_method(&schema, "fixture.Echo/StreamReject")
+            .expect("synthetic rejecting stream method should be reflected");
+        let stream_reject_target = synthetic_target(
+            "synthetic-stream-reject",
+            address,
+            "grpc.example.test",
+            &["fixture.Echo/StreamReject"],
+        );
+        let stream_reject_request =
+            parse_request_message(stream_reject_method.input(), r#"{"value":"stream"}"#)
+                .expect("synthetic stream request should parse");
+        let stream_reject = open_prepared_server_stream(
+            &stream_reject_target,
+            "fixture.Echo/StreamReject",
+            stream_reject_method,
+            stream_reject_request,
+            "",
+            test_tls_config("grpc.example.test", &certificate_pem),
+        )
+        .await
+        .expect("synthetic rejecting stream should open");
+        let mut body = stream_reject.into_sse_body();
+        let mut reject_events = Vec::new();
+        while let Some(event) = next_sse_event(&mut body).await {
+            reject_events.push(event);
+        }
+        let terminal_error = reject_events
+            .last()
+            .expect("stream should have a terminal error");
+        assert_eq!(terminal_error["type"], "error");
+        assert_eq!(terminal_error["reason"], "remote-status");
+        assert_eq!(terminal_error["grpcCode"], "PermissionDenied");
+        assert_eq!(terminal_error["messageCount"], 2);
+        assert_eq!(terminal_error["partial"], true);
+        assert!(
+            !serde_json::to_string(&reject_events)
+                .expect("events should serialize")
+                .contains(SYNTHETIC_REMOTE_MARKER)
+        );
+
+        for (method_name, target_id, expected_reason, expected_count) in [
+            (
+                "fixture.Echo/StreamOversized",
+                "synthetic-stream-oversized",
+                "message-size-limit",
+                0,
+            ),
+            (
+                "fixture.Echo/StreamAggregate",
+                "synthetic-stream-aggregate",
+                "stream-size-limit",
+                16,
+            ),
+        ] {
+            let method = find_method(&schema, method_name).expect("bounded stream method");
+            let target = synthetic_target(target_id, address, "grpc.example.test", &[method_name]);
+            let request = parse_request_message(method.input(), r#"{"value":"budget"}"#)
+                .expect("synthetic stream request should parse");
+            let stream = open_prepared_server_stream(
+                &target,
+                method_name,
+                method,
+                request,
+                "",
+                test_tls_config("grpc.example.test", &certificate_pem),
+            )
+            .await
+            .expect("synthetic bounded stream should open");
+            let mut body = stream.into_sse_body();
+            let mut budget_events = Vec::new();
+            while let Some(event) = next_sse_event(&mut body).await {
+                budget_events.push(event);
+            }
+            let terminal_error = budget_events
+                .last()
+                .expect("stream should report its budget");
+            assert_eq!(terminal_error["type"], "error");
+            assert_eq!(terminal_error["reason"], expected_reason);
+            assert_eq!(terminal_error["messageCount"], expected_count);
+            assert_eq!(terminal_error["partial"], expected_count > 0);
+        }
+
+        stream_cancelled.store(false, Ordering::SeqCst);
+        let forever_method = find_method(&schema, "fixture.Echo/StreamForever")
+            .expect("synthetic endless stream method should be reflected");
+        let forever_target = synthetic_target(
+            "synthetic-stream-cancel",
+            address,
+            "grpc.example.test",
+            &["fixture.Echo/StreamForever"],
+        );
+        let forever_request =
+            parse_request_message(forever_method.input(), r#"{"value":"cancel"}"#)
+                .expect("synthetic stream request should parse");
+        let forever = open_prepared_server_stream(
+            &forever_target,
+            "fixture.Echo/StreamForever",
+            forever_method,
+            forever_request,
+            "",
+            test_tls_config("grpc.example.test", &certificate_pem),
+        )
+        .await
+        .expect("synthetic endless stream should open");
+        let mut body = forever.into_sse_body();
+        assert_eq!(next_sse_event(&mut body).await.unwrap()["type"], "started");
+        assert_eq!(next_sse_event(&mut body).await.unwrap()["type"], "message");
+        drop(body);
+        timeout(Duration::from_secs(2), async {
+            while !stream_cancelled.load(Ordering::SeqCst) {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("dropping the HTTP body should cancel the upstream response stream");
 
         let untrusted_target = synthetic_target(
             "synthetic-untrusted",

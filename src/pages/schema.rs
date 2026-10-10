@@ -56,6 +56,7 @@ message HelloReply {
 
 service Greeter {
     rpc SayHello(HelloRequest) returns (HelloReply);
+    rpc WatchHello(HelloRequest) returns (stream HelloReply);
 }
 "#;
 
@@ -188,59 +189,77 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
     // 从而刷新编译结果与消息列表。
     let applied_entry_file_text = applied_entry_file.get();
     let mut compile_budget = ResourceBudget::configured();
-    let (schema_error, messages, rpc_methods, rpc_descriptor_set) = match compile_schema_workspace(
-        &applied_entry_file_text,
-        &applied.get(),
-        [
-            (applied_import_2_name.get(), applied_import_2_source.get()),
-            (applied_import_3_name.get(), applied_import_3_source.get()),
-            (applied_import_4_name.get(), applied_import_4_source.get()),
-        ],
-        language,
-        &mut compile_budget,
-    ) {
-        Ok(parsed) => {
-            let mut rpc_methods = Vec::new();
-            for service in parsed.services() {
-                let service_name = service.full_name().to_owned();
-                for method in service.methods() {
-                    if !method.is_client_streaming() && !method.is_server_streaming() {
-                        rpc_methods.push(RpcMethodOption {
+    let (schema_error, messages, rpc_methods, rpc_stream_methods, rpc_descriptor_set) =
+        match compile_schema_workspace(
+            &applied_entry_file_text,
+            &applied.get(),
+            [
+                (applied_import_2_name.get(), applied_import_2_source.get()),
+                (applied_import_3_name.get(), applied_import_3_source.get()),
+                (applied_import_4_name.get(), applied_import_4_source.get()),
+            ],
+            language,
+            &mut compile_budget,
+        ) {
+            Ok(parsed) => {
+                let mut rpc_methods = Vec::new();
+                let mut rpc_stream_methods = Vec::new();
+                for service in parsed.services() {
+                    let service_name = service.full_name().to_owned();
+                    for method in service.methods() {
+                        if method.is_client_streaming() {
+                            continue;
+                        }
+                        let option = RpcMethodOption {
                             full_name: format!("{service_name}/{}", method.name()),
                             request_message: method.input().full_name().to_owned(),
                             response_message: method.output().full_name().to_owned(),
-                        });
+                        };
+                        if method.is_server_streaming() {
+                            rpc_stream_methods.push(option);
+                        } else {
+                            rpc_methods.push(option);
+                        }
                     }
                 }
+                let rpc_descriptor_set = if rpc_targets.iter().any(|target| {
+                    rpc_methods
+                        .iter()
+                        .any(|method| rpc::is_method_allowed(target, &method.full_name))
+                        || rpc_stream_methods
+                            .iter()
+                            .any(|method| rpc::is_method_allowed(target, &method.full_name))
+                }) {
+                    codec::to_base64(&parsed.descriptor_set_bytes())
+                } else {
+                    String::new()
+                };
+                (
+                    String::new(),
+                    parsed.messages().to_vec(),
+                    rpc_methods,
+                    rpc_stream_methods,
+                    rpc_descriptor_set,
+                )
             }
-            let rpc_descriptor_set = if rpc_targets.iter().any(|target| {
-                rpc_methods
-                    .iter()
-                    .any(|method| rpc::is_method_allowed(target, &method.full_name))
-            }) {
-                codec::to_base64(&parsed.descriptor_set_bytes())
-            } else {
-                String::new()
-            };
-            (
+            Err(err) => (
+                format!(
+                    "{}: {err}",
+                    language.text("schema 编译失败", "Schema compilation failed")
+                ),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
                 String::new(),
-                parsed.messages().to_vec(),
-                rpc_methods,
-                rpc_descriptor_set,
-            )
-        }
-        Err(err) => (
-            format!(
-                "{}: {err}",
-                language.text("schema 编译失败", "Schema compilation failed")
             ),
-            Vec::new(),
-            Vec::new(),
-            String::new(),
-        ),
-    };
+        };
     let has_allowed_rpc_method = rpc_targets.iter().any(|target| {
         rpc_methods
+            .iter()
+            .any(|method| rpc::is_method_allowed(target, &method.full_name))
+    });
+    let has_allowed_rpc_stream_method = rpc_targets.iter().any(|target| {
+        rpc_stream_methods
             .iter()
             .any(|method| rpc::is_method_allowed(target, &method.full_name))
     });
@@ -879,6 +898,136 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
                 </div>
             </section>
 
+            <section id="schema-rpc-stream" class="panel" data-language=(language.code())>
+                <div class="panel-head">
+                    <h2 class="panel-title">(language.text("检查服务端流", "Inspect server stream"))</h2>
+                    <span class="panel-tag">"server streaming"</span>
+                </div>
+                <div class="panel-body">
+                    <aside class="data-notice" role="note">
+                        <div class="data-notice-title">(language.text("逐条转发到受控测试服务", "Stream to an allowlisted test service"))</div>
+                        <p>
+                            (language.text(
+                                "点击开始后，已应用的 Schema、单个请求 JSON 和可选 Bearer token 会提交到本站，并由本站通过 TLS 转发到所选测试目标。只用合成数据；取消、离开页面或达到预算会关闭上游流。",
+                                "When you click Start, the applied schema, one request JSON, and optional Bearer token are submitted to this server and relayed over TLS to the selected test target. Use synthetic data only; cancel, page navigation, or a budget limit closes the upstream stream."
+                            ))
+                        </p>
+                    </aside>
+                    if rpc_config_invalid {
+                        <div class="banner banner-err" role="alert">
+                            (language.text(
+                                "部署方 RPC allowlist 配置无效，流式调用已禁用。",
+                                "The deployment RPC allowlist is invalid; streaming calls are disabled."
+                            ))
+                        </div>
+                    } else if rpc_targets.is_empty() {
+                        <div class="banner banner-info" role="status">
+                            (language.text(
+                                "此部署未配置 RPC 测试目标，真实流式调用默认关闭。",
+                                "No RPC test targets are configured; real streaming calls are disabled by default."
+                            ))
+                        </div>
+                    } else if !has_allowed_rpc_stream_method {
+                        <div class="banner banner-info" role="status">
+                            (language.text(
+                                "当前 Schema 没有被目标 allowlist 允许的服务端流式方法。",
+                                "The applied schema has no server-streaming method allowed by a configured target."
+                            ))
+                        </div>
+                    }
+
+                    <input
+                        id="schema-rpc-stream-descriptor"
+                        type="hidden"
+                        value=(rpc_descriptor_set)
+                        aria-hidden="true"
+                    >
+                    <div class="row-2">
+                        <div class="field">
+                            <label class="label" for="schema-rpc-stream-target">(language.text("测试目标", "Test target"))</label>
+                            <select
+                                id="schema-rpc-stream-target"
+                                class="select"
+                                disabled=(rpc_config_invalid || rpc_targets.is_empty() || !has_allowed_rpc_stream_method)
+                            >
+                                <option value="">(language.text("选择部署方目标", "Select a deployment target"))</option>
+                                for target in rpc_targets.iter() {
+                                    <option
+                                        value=(target.id.clone())
+                                        selected=(rpc_targets.first().is_some_and(|first| first.id == target.id))
+                                    >(target.label.clone())</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="field">
+                            <label class="label" for="schema-rpc-stream-method">(language.text("服务端流式方法", "Server-streaming method"))</label>
+                            <select
+                                id="schema-rpc-stream-method"
+                                class="select"
+                                disabled=(rpc_config_invalid || rpc_targets.is_empty() || !has_allowed_rpc_stream_method)
+                            >
+                                <option value="">(language.text("选择允许的方法", "Select an allowed method"))</option>
+                                for target in rpc_targets.iter() {
+                                    for method in rpc_stream_methods.iter() {
+                                        if rpc::is_method_allowed(target, &method.full_name) {
+                                            <option
+                                                value=(format!("{}|{}", target.id, method.full_name))
+                                                data-target-id=(target.id.clone())
+                                                data-method-name=(method.full_name.clone())
+                                            >(format!("{} ({} -> {})", method.full_name, method.request_message, method.response_message))</option>
+                                        }
+                                    }
+                                }
+                            </select>
+                        </div>
+                    </div>
+                    <div class="field">
+                        <label class="label" for="schema-rpc-stream-json">(language.text("单个请求 JSON", "Single request JSON"))</label>
+                        <textarea
+                            id="schema-rpc-stream-json"
+                            class="textarea"
+                            spellcheck="false"
+                            aria-describedby="schema-rpc-stream-hint"
+                        >(SAMPLE_RPC_JSON)</textarea>
+                    </div>
+                    <div class="field">
+                        <label class="label" for="schema-rpc-stream-token">(language.text("Bearer token（可选）", "Bearer token (optional)"))</label>
+                        <input
+                            id="schema-rpc-stream-token"
+                            class="input"
+                            type="password"
+                            autocomplete="off"
+                            spellcheck="false"
+                            aria-describedby="schema-rpc-stream-hint"
+                        >
+                    </div>
+                    <p id="schema-rpc-stream-hint" class="hint">
+                        (language.text(
+                            "仅支持一请求、多响应。token 仅在本次 TLS authorization metadata 中发送，开始后输入框清空；响应逐条显示，最终只展示状态和 trailer 数量，不显示 trailer 值。",
+                            "One request and many responses only. The token is sent only as TLS authorization metadata for this call and the field clears on Start. Responses appear one by one; the final status and trailer count are shown, not trailer values."
+                        ))
+                    </p>
+                    <div class="panel-actions">
+                        <button
+                            id="schema-rpc-stream-start"
+                            class="btn btn-primary"
+                            type="button"
+                            disabled=(rpc_config_invalid || rpc_targets.is_empty() || !has_allowed_rpc_stream_method)
+                        >(language.text("开始流式调用", "Start stream"))</button>
+                        <button
+                            id="schema-rpc-stream-cancel"
+                            class="btn btn-sm"
+                            type="button"
+                            disabled=(true)
+                        >(language.text("取消流", "Cancel stream"))</button>
+                    </div>
+                    <p id="schema-rpc-stream-status" class="rpc-stream-status hint" role="status" aria-live="polite">
+                        (language.text("尚未开始流式调用。", "No stream has been started."))
+                    </p>
+                    <div id="schema-rpc-stream-events" class="rpc-stream-events" role="log" aria-live="polite" aria-relevant="additions text"></div>
+                </div>
+            </section>
+
             <section id="schema-compatibility" class="panel">
                 <div class="panel-head">
                     <h2 class="panel-title">(language.text("比较 Schema 版本", "Compare schema versions"))</h2>
@@ -1056,6 +1205,10 @@ fn rpc_error_text(error: rpc::RpcCallError, language: Language) -> String {
         rpc::RpcCallError::MethodUnavailable => language.text(
             "当前 Schema 中找不到此方法。",
             "The current schema does not contain this method.",
+        ),
+        rpc::RpcCallError::NotServerStreaming => language.text(
+            "所选方法不是服务端流式 RPC。",
+            "The selected method is not server-streaming.",
         ),
         rpc::RpcCallError::StreamingMethod => language.text(
             "首期仅支持一元 RPC。",

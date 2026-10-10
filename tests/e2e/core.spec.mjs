@@ -714,16 +714,132 @@ test.describe('GTS-301 core browser regressions', () => {
       .toContainText('Real outbound call');
     await expect(page.locator('#schema-rpc-result'))
       .toContainText('No RPC has been sent.');
+    await expect(page.locator('#schema-rpc-stream'))
+      .toContainText('No RPC test targets are configured');
+    await expect(page.locator('#schema-rpc-stream-target')).toBeDisabled();
+    await expect(page.locator('#schema-rpc-stream-method')).toBeDisabled();
+    await expect(page.locator('#schema-rpc-stream-start')).toBeDisabled();
+    await expect(page.locator('#schema-rpc-stream-cancel')).toBeDisabled();
 
     const initialRuntimePosts = runtimePosts.length;
     await page.locator('#schema-rpc-json').fill('{"value":"synthetic"}');
     await page.locator('#schema-rpc-token').fill('synthetic-token');
+    await page.locator('#schema-rpc-stream-json').fill('{"value":"synthetic-stream"}');
+    await page.locator('#schema-rpc-stream-token').fill('synthetic-stream-token');
     await page.waitForTimeout(100);
     expect(runtimePosts).toHaveLength(initialRuntimePosts);
+
+    const crossOrigin = await page.request.post('/_grpc_toolset/rpc-stream', {
+      data: {},
+      headers: {
+        origin: 'https://attacker.example',
+        'content-type': 'application/json',
+      },
+    });
+    expect(crossOrigin.status()).toBe(403);
+
+    const disabledTarget = await page.request.post('/_grpc_toolset/rpc-stream?lang=en', {
+      data: {
+        targetId: 'staging',
+        methodFullName: 'fixture.Service/Watch',
+        descriptorSetBase64: descriptorSetWithStringField().toString('base64'),
+        json: '{}',
+        bearerToken: '',
+      },
+      headers: {
+        origin: new URL(page.url()).origin,
+        'content-type': 'application/json',
+      },
+    });
+    expect(disabledTarget.status()).toBe(503);
+    await expect(disabledTarget.json()).resolves.toMatchObject({
+      error: 'Real RPC is disabled on this deployment.',
+    });
 
     for (const width of VIEWPORTS) {
       await expectNoHorizontalOverflow(page, width);
     }
+  });
+
+  test('renders server-stream SSE messages and aborts the fetch on cancel', async ({ page }) => {
+    const runtimePosts = [];
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname === '/_topcoat') {
+        runtimePosts.push(request.url());
+      }
+    });
+    await page.addInitScript(() => {
+      const originalFetch = window.fetch.bind(window);
+      window.fetch = (input, init = {}) => {
+        const url = new URL(typeof input === 'string' ? input : input.url, window.location.href);
+        if (url.pathname !== '/_grpc_toolset/rpc-stream') return originalFetch(input, init);
+
+        window.__rpcStreamRequestBody = init.body;
+        let streamController;
+        const stream = new ReadableStream({
+          start(controller) {
+            streamController = controller;
+            const encoder = new TextEncoder();
+            controller.enqueue(encoder.encode('data: {"type":"started"}\n\n'));
+            controller.enqueue(encoder.encode('data: {"type":"message","sequence":1,"messageJson":"{\\"value\\":\\"first\\"}","messageBytes":7,"totalBytes":7}\n\n'));
+            init.signal.addEventListener('abort', () => {
+              window.__rpcStreamAborted = true;
+              streamController.error(new DOMException('Aborted', 'AbortError'));
+            }, { once: true });
+          },
+        });
+        return Promise.resolve(new Response(stream, {
+          status: 200,
+          headers: { 'Content-Type': 'text/event-stream' },
+        }));
+      };
+    });
+
+    await page.goto('/schema?lang=en');
+    const initialRuntimePosts = runtimePosts.length;
+    await page.locator('#schema-rpc-stream-target').evaluate((select) => {
+      select.add(new Option('Synthetic target', 'synthetic'));
+      select.disabled = false;
+      select.value = 'synthetic';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await page.locator('#schema-rpc-stream-method').evaluate((select) => {
+      const option = new Option('fixture.Echo/Watch', 'synthetic|fixture.Echo/Watch');
+      option.dataset.targetId = 'synthetic';
+      option.dataset.methodName = 'fixture.Echo/Watch';
+      select.add(option);
+      select.disabled = false;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      select.value = 'synthetic|fixture.Echo/Watch';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await page.locator('#schema-rpc-stream-descriptor').evaluate((input) => {
+      input.value = 'synthetic-descriptor';
+    });
+    await page.locator('#schema-rpc-stream-json').fill('{"value":"request"}');
+    await page.locator('#schema-rpc-stream-token').fill('synthetic-stream-token');
+    await expect(page.locator('#schema-rpc-stream-start')).toBeEnabled();
+    await page.locator('#schema-rpc-stream-start').click();
+
+    await expect(page.locator('#schema-rpc-stream-events'))
+      .toContainText('Message 1');
+    await expect(page.locator('#schema-rpc-stream-events'))
+      .toContainText('first');
+    await expect(page.locator('#schema-rpc-stream-cancel')).toBeEnabled();
+    await expect(page.locator('#schema-rpc-stream-token')).toHaveValue('');
+    const submitted = await page.evaluate(() => JSON.parse(window.__rpcStreamRequestBody));
+    expect(submitted).toMatchObject({
+      targetId: 'synthetic',
+      methodFullName: 'fixture.Echo/Watch',
+      json: '{"value":"request"}',
+      bearerToken: 'synthetic-stream-token',
+    });
+
+    await page.locator('#schema-rpc-stream-cancel').click();
+    await expect(page.locator('#schema-rpc-stream-status'))
+      .toContainText('Cancelled; kept 1 partial messages.');
+    await expect.poll(() => page.evaluate(() => window.__rpcStreamAborted)).toBe(true);
+    expect(runtimePosts).toHaveLength(initialRuntimePosts);
   });
 
   test('compiles and uses a temporary multi-file Schema workspace', async ({ page }) => {

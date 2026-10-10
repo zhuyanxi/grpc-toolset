@@ -3,7 +3,7 @@
 | 字段 | 内容 |
 | --- | --- |
 | Issue type | Story |
-| Status | TODO（Icebox，暂不排期） |
+| Status | IMPLEMENTED（默认关闭；公网启用前仍需部署安全/滥用评审） |
 | Epic | 证据驱动的产品扩展（[现有 backlog](JIRA_STORIES.zh-CN.md)） |
 | Priority | P3 远期；扩展排序：远期（2/3） |
 | 建议工作量 | 13 SP，传输方案验证后重估 |
@@ -39,3 +39,12 @@
 
 - 客户端流和双向流、自动重连与无界历史记录。
 - 对任意 gRPC 服务开放实时订阅或抓取其生产流量。
+
+**实现与部署边界**
+
+- 流式调用复用 GTS-412 的 `GRPC_TOOLSET_RPC_TARGETS`、固定公网 IPv4、TLS hostname 校验、精确方法 allowlist、Bearer 校验、每目标每分钟 5 次限频及每进程最多 4 个并发。配置缺失/无效时默认禁用；无独立目标入口。
+- 浏览器通过同源 `POST /_grpc_toolset/rpc-stream` 提交一个请求，服务端以 SSE 逐事件回传。客户端按需读取，不先收集整条流；点击取消或触发 `pagehide` 会 abort fetch，响应 body 被 drop 后 Tonic stream 与并发 permit 一并释放。
+- 预算：HTTP 请求体 8 MiB；请求 JSON / protobuf 64 KiB；单条响应 protobuf 64 KiB、JSON 256 KiB；累计响应 protobuf 1 MiB、JSON 2 MiB；最多 100 条、20 条/秒；建连 2 秒、打开流 5 秒、流持续 60 秒。达到任一预算会发出终态错误并关闭上游。
+- 每条结果包含序号、单条字节数和累计字节数。正常结束显示 gRPC `OK`、消息数和 trailer key 数/名称（最多 64 个），不展示 trailer 值；中途 gRPC 失败显示安全状态码、已收条数和 partial 标记，不回显 `grpc-message`。
+- 输入、Bearer token、流式响应不进入 URL、日志、存储或 Topcoat runtime signal；部署代理、WAF、错误上报和 trace 仍须关闭请求/响应正文采集。
+- Ubuntu systemd 模板沿用 GTS-412 的可选 `/etc/grpc-toolset/rpc-targets.env`。公网启用前仍需部署方完成出口防火墙、代理日志、滥用与计费审查。

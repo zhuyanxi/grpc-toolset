@@ -10,6 +10,7 @@ mod layout;
 mod pages;
 mod pb;
 mod rpc;
+mod rpc_stream;
 mod seo;
 mod style;
 
@@ -94,9 +95,15 @@ async fn main() {
                 LOCAL_WIRE_WASM_ROUTE,
                 local_wire_wasm,
             ))
+            .route(RouteFn::new(
+                Method::POST,
+                rpc_stream::ROUTE,
+                rpc_stream::handle,
+            ))
             .assets(embedded_assets())
             .runtime()
             .discover()
+            .layer(BodyLimit::max(rpc_stream::MAX_BODY_BYTES).at(rpc_stream::ROUTE))
             .layer(BodyLimit::max(RUNTIME_BODY_LIMIT).at("/_topcoat"))
             .build(),
     )
