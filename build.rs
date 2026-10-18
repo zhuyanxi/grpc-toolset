@@ -49,6 +49,7 @@ fn build_local_wire_wasm(manifest_dir: &Path, out_dir: &Path) {
         "local-wire-wasm/Cargo.lock",
         "local-wire-wasm/src/lib.rs",
         "local-wire-wasm/src/i18n.rs",
+        "local-wire-wasm/src/pcap.rs",
         "local-wire-wasm/src/pb/mod.rs",
         "src/pb/codec.rs",
         "src/pb/frame.rs",

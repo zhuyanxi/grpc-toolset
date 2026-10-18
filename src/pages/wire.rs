@@ -117,7 +117,7 @@ async fn wire_page(cx: &Cx) -> Result<impl View> {
                 id="wire-processing-mode-note"
                 class="hint"
                 data-server-text=(language.text("服务端模式会在提交后发送载荷；键入草稿不会自动提交。", "Server mode sends the payload only on submit; typing a draft does not submit it."))
-                data-local-text=(language.text("本地模式只在浏览器 Worker 中解析 raw/未压缩 gRPC；不会向应用发送载荷。", "Local mode parses raw/uncompressed gRPC in a browser worker; no payload is sent to the application."))
+                data-local-text=(language.text("本地模式在浏览器 Worker 中解析粘贴载荷或已选择的明文 h2c prior-knowledge PCAP/PCAPNG；不会向应用发送文件或载荷。", "Local mode parses pasted payloads or explicitly selected cleartext h2c prior-knowledge PCAP/PCAPNG in a browser worker; no file or payload is sent to the application."))
                 data-unavailable-text=(language.text("此构建未包含本地 WASM 解析器；需安装 wasm32-unknown-unknown target 后重建。", "This build has no local WASM parser; install the wasm32-unknown-unknown target and rebuild."))
             >
                 (language.text("服务端模式会在提交后发送载荷；键入草稿不会自动提交。", "Server mode sends the payload only on submit; typing a draft does not submit it."))
@@ -359,9 +359,38 @@ async fn wire_page(cx: &Cx) -> Result<impl View> {
                 </div>
                 <div class="panel-body">
                     <p class="hint">(language.text(
-                        "本地模式只支持裸消息与未压缩 gRPC 帧；不支持 gzip 或 gRPC-Web，失败时不会切回服务端。",
-                        "Local mode supports raw messages and uncompressed gRPC frames only; gzip and gRPC-Web are unsupported, with no server fallback."
+                        "抓包仅支持带客户端连接前言的 h2c prior-knowledge；HTTP/1.1 Upgrade、TLS 和压缩 gRPC 消息不解析。文件仅在点击分析后于 Worker 中读取。",
+                        "Captures require the client connection preface for h2c prior-knowledge; HTTP/1.1 Upgrade, TLS, and compressed gRPC messages are not decoded. The file is read in the worker only after Analyze."
                     ))</p>
+                    <div class="sect">
+                        <div class="field">
+                            <label class="label" for="wire-local-capture-file">(language.text("PCAP / PCAPNG 文件", "PCAP / PCAPNG file"))</label>
+                            <input
+                                id="wire-local-capture-file"
+                                class="input"
+                                type="file"
+                                accept=".pcap,.pcapng,application/vnd.tcpdump.pcap,application/x-pcapng"
+                            />
+                            <span id="wire-local-capture-status" class="hint" role="status" aria-live="polite">
+                                (language.text("最多 8 MiB；选择文件不会读取内容。", "Maximum 8 MiB; selecting a file does not read its contents."))
+                            </span>
+                        </div>
+                        <div class="field">
+                            <label class="label" for="wire-local-grpc-ports">(language.text("明文 gRPC TCP 端口", "Cleartext gRPC TCP ports"))</label>
+                            <input id="wire-local-grpc-ports" class="input" type="text" value="80,50051" maxlength="64" />
+                            <span class="hint">(language.text("逗号分隔，最多 8 个端口。", "Comma-separated, up to 8 ports."))</span>
+                        </div>
+                        <div class="panel-actions">
+                            <button id="wire-local-pcap-submit" class="btn btn-primary" type="button" disabled="" aria-controls="wire-local-result-content">
+                                (language.text("分析抓包", "Analyze capture"))
+                            </button>
+                            <button id="wire-local-cancel" class="btn btn-sm" type="button" disabled="">
+                                (language.text("取消", "Cancel"))
+                            </button>
+                        </div>
+                    </div>
+                    <div class="sect">
+                        <p class="sect-label">(language.text("手动载荷", "Manual payload"))</p>
                     <div class="field">
                         <label class="label" for="wire-local-input">(language.text("消息载荷", "Message payload"))</label>
                         <textarea
@@ -393,6 +422,7 @@ async fn wire_page(cx: &Cx) -> Result<impl View> {
                     <button id="wire-local-submit" class="btn btn-primary" type="button" aria-controls="wire-local-result-content">
                         (language.text("本地解析", "Decode locally"))
                     </button>
+                    </div>
                 </div>
             </section>
             <section id="wire-local-result" class="panel">

@@ -21,6 +21,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
+name = "circular"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b0fc239e0f6cb375d2402d48afb92f76f5404fd1df208a41930ec81eda078bea"
+
+[[package]]
 name = "crc32fast"
 version = "1.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -46,6 +52,8 @@ dependencies = [
  "base64",
  "flate2",
  "hex",
+ "packet-dissector",
+ "pcap-parser",
  "serde",
  "serde_json",
 ]
@@ -79,6 +87,146 @@ dependencies = [
 ]
 
 [[package]]
+name = "nom"
+version = "8.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "df9761775871bdef83bee530e60050f7e54b1105350d6884eb0fb4f46c2f9405"
+dependencies = [
+ "memchr",
+]
+
+[[package]]
+name = "packet-dissector"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cbaa2c6f0e1d6ea3b6173ee19b8e9944851ad18a5300ea8dd96c8b8d14f65ea5"
+dependencies = [
+ "packet-dissector-core",
+ "packet-dissector-ethernet",
+ "packet-dissector-http2",
+ "packet-dissector-ipv4",
+ "packet-dissector-ipv6",
+ "packet-dissector-linux-sll",
+ "packet-dissector-linux-sll2",
+ "packet-dissector-null",
+ "packet-dissector-raw-ip",
+ "packet-dissector-reassembly",
+ "packet-dissector-tcp",
+]
+
+[[package]]
+name = "packet-dissector-core"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "44dff21446cf9f149ec196cbbf26846b48f18ea5baa42058b9942b7072e8096c"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
+name = "packet-dissector-ethernet"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c4ec084b7b7aa651ebb1403ef159d9fc6638033c063d71c1557eff1c68c727f0"
+dependencies = [
+ "packet-dissector-core",
+]
+
+[[package]]
+name = "packet-dissector-http2"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "49c868a07b97ecdfbf53118b8762b72d23c7d3a43132d2e0267f2613a870b4d7"
+dependencies = [
+ "packet-dissector-core",
+]
+
+[[package]]
+name = "packet-dissector-ipv4"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2e4bd6046f4a9bce1752f9c9f41a698fa3e2408b26c6997fdc67461c56e3f6b0"
+dependencies = [
+ "packet-dissector-core",
+]
+
+[[package]]
+name = "packet-dissector-ipv6"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e50a6275d543c18357e7f295a902ce1ae5799aa26fe0b4a23a53c2a28657aa6a"
+dependencies = [
+ "packet-dissector-core",
+]
+
+[[package]]
+name = "packet-dissector-linux-sll"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fb361de09169b9ab1e208ead9c9ca26f0af6e222f2a2fe98d307ceb5449b41c6"
+dependencies = [
+ "packet-dissector-core",
+ "packet-dissector-ethernet",
+]
+
+[[package]]
+name = "packet-dissector-linux-sll2"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "72ae986f561ce5f75a5e75480294e330cd1e83cee56e274ba7ce1999d445f16a"
+dependencies = [
+ "packet-dissector-core",
+ "packet-dissector-ethernet",
+]
+
+[[package]]
+name = "packet-dissector-null"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d38219b510fe6dcf03bb9770455175bdb63e53037c4174efcaa3cbb696ede555"
+dependencies = [
+ "packet-dissector-core",
+]
+
+[[package]]
+name = "packet-dissector-raw-ip"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "69044e34e9a86d18d2800f601fdf7c3a972c35ff2365b34c809795529a0cefc9"
+dependencies = [
+ "packet-dissector-core",
+]
+
+[[package]]
+name = "packet-dissector-reassembly"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "01cc9f2a9e244fe65d0a6b7a659c307aa71edc2409f0fc9e91ffdd185f3b7d01"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
+name = "packet-dissector-tcp"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c3947576af7ff7e2557991dd57d6a2e0a8144dc525530136bf4ad444915fd60f"
+dependencies = [
+ "packet-dissector-core",
+]
+
+[[package]]
+name = "pcap-parser"
+version = "0.17.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1099a3a64b376c536394622c9e5ea8ecfac3e3e44f88857b1e7da114135d3df4"
+dependencies = [
+ "circular",
+ "nom",
+ "rusticata-macros",
+]
+
+[[package]]
 name = "proc-macro2"
 version = "1.0.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -94,6 +242,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001"
 dependencies = [
  "proc-macro2",
+]
+
+[[package]]
+name = "rusticata-macros"
+version = "5.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f40620447734539bcc6c64e9c66fed2410e17b46986733f1090c922d85f7105b"
+dependencies = [
+ "nom",
 ]
 
 [[package]]
@@ -154,6 +311,26 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
+]
+
+[[package]]
+name = "thiserror"
+version = "2.0.21"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "09e52cb86a36cede5cb101bf8908837b3e4c6e5e59fe7fd85c23fb56200d189e"
+dependencies = [
+ "thiserror-impl",
+]
+
+[[package]]
+name = "thiserror-impl"
+version = "2.0.21"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fe5197923287db20a58125f0bc85c062f7f2c892de97b18c356f9efb14b28524"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn",
 ]
 
 [[package]]

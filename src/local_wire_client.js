@@ -6,7 +6,14 @@
   const localPanel = document.getElementById('wire-local-workflow');
   const localResult = document.getElementById('wire-local-result-content');
   const modeNote = document.getElementById('wire-processing-mode-note');
+  const captureInput = document.getElementById('wire-local-capture-file');
+  const captureStatus = document.getElementById('wire-local-capture-status');
+  const captureSubmit = document.getElementById('wire-local-pcap-submit');
+  const cancelButton = document.getElementById('wire-local-cancel');
+  const localSubmit = document.getElementById('wire-local-submit');
+  const grpcPorts = document.getElementById('wire-local-grpc-ports');
   const localAvailable = mode.dataset.localAvailable === 'true';
+  const MAX_CAPTURE_BYTES = 8 * 1024 * 1024;
   let worker = null;
   let workerUrl = null;
   let timer = 0;
@@ -14,6 +21,44 @@
 
   const isEnglish = document.documentElement.lang.toLowerCase().startsWith('en');
   const text = (chinese, english) => isEnglish ? english : chinese;
+  const formatTimestamp = (value) => {
+    if (value == null || !Number.isFinite(Number(value))) return null;
+    const timestamp = Number(value);
+    const absolute = Math.abs(timestamp);
+    const seconds = Math.floor(absolute / 1_000_000);
+    const micros = String(absolute % 1_000_000).padStart(6, '0');
+    return `${timestamp < 0 ? '-' : ''}${seconds}.${micros}s`;
+  };
+
+  const setBusy = (busy) => {
+    if (localSubmit) localSubmit.disabled = busy;
+    if (cancelButton) cancelButton.disabled = !busy;
+    if (captureSubmit) {
+      const file = captureInput?.files?.[0];
+      captureSubmit.disabled = busy || !file || file.size > MAX_CAPTURE_BYTES;
+    }
+  };
+
+  const updateCaptureSelection = () => {
+    const file = captureInput?.files?.[0];
+    if (!file) {
+      captureStatus.textContent = text(
+        '最多 8 MiB；选择文件不会读取内容。',
+        'Maximum 8 MiB; selecting a file does not read its contents.',
+      );
+    } else if (file.size > MAX_CAPTURE_BYTES) {
+      captureStatus.textContent = text(
+        '文件超过 8 MiB 上限；尚未读取文件内容。',
+        'File exceeds the 8 MiB limit; its contents have not been read.',
+      );
+    } else {
+      captureStatus.textContent = text(
+        `已选择 ${file.size} 字节；点击分析后才会在 Worker 中读取。`,
+        `${file.size} bytes selected; the worker reads it only after Analyze.`,
+      );
+    }
+    setBusy(Boolean(worker));
+  };
 
   const clearWorker = () => {
     if (timer) window.clearTimeout(timer);
@@ -22,6 +67,7 @@
     worker = null;
     if (workerUrl) URL.revokeObjectURL(workerUrl);
     workerUrl = null;
+    setBusy(false);
   };
 
   const appendText = (parent, tag, value, className) => {
@@ -64,6 +110,14 @@
       [text('分帧', 'Framing'), result.framed ? text('gRPC 帧', 'gRPC frames') : text('裸消息', 'Raw message')],
       [text('字段数', 'Fields'), fields.length],
     ];
+    if (result.capture) {
+      summaryItems.push(
+        [text('抓包格式', 'Capture format'), result.capture.format],
+        [text('处理包数', 'Packets processed'), result.capture.packetsProcessed],
+        [text('HTTP/2 DATA 帧', 'HTTP/2 DATA frames'), result.capture.http2DataFrames],
+        [text('gRPC 消息', 'gRPC messages'), result.capture.grpcMessages],
+      );
+    }
     const summary = document.createElement('dl');
     summary.className = 'kv';
     for (const [label, value] of summaryItems) {
@@ -81,13 +135,70 @@
       appendText(notice, 'div', result.limit);
     }
 
+    if (result.capture?.issue) {
+      const notice = appendText(localResult, 'div', '', 'banner banner-info');
+      notice.setAttribute('role', 'status');
+      appendText(notice, 'div', text('抓包结果为部分结果', 'Partial capture result'), 'banner-title');
+      appendText(notice, 'div', result.capture.issue);
+    }
+    for (const flow of [...(result.capture?.flowIssues || []), ...(result.capture?.tlsFlows || [])]) {
+      const notice = appendText(localResult, 'div', '', 'banner banner-info');
+      notice.setAttribute('role', 'status');
+      appendText(notice, 'div', `TCP stream #${flow.tcpStreamId} · ${flow.direction}`, 'banner-title');
+      appendText(notice, 'div', flow.issue);
+    }
+
+    if (result.capture && result.frames.length === 0) {
+      appendText(
+        localResult,
+        'div',
+        text('没有找到可展示的明文 gRPC 消息。', 'No displayable cleartext gRPC messages were found.'),
+        'empty',
+      );
+    }
+
     for (const frame of result.frames) {
       const block = document.createElement('section');
       block.className = 'frame-block';
       const heading = document.createElement('div');
       heading.className = 'frame-head';
       appendText(heading, 'span', `${text('帧', 'Frame')} #${frame.index}`);
-      appendText(heading, 'span', `${text('偏移', 'Offset')} 0x${Number(frame.offset).toString(16)}`);
+      if (frame.source) {
+        appendText(heading, 'span', `TCP stream #${frame.source.tcpStreamId}`);
+        appendText(heading, 'span', frame.source.direction);
+        appendText(heading, 'span', `HTTP/2 stream #${frame.source.http2StreamId}`);
+        appendText(
+          heading,
+          'span',
+          `${text('包', 'Packets')} #${frame.source.packetStart + 1}-#${frame.source.packetEnd + 1}`,
+        );
+        const startTime = formatTimestamp(frame.source.timestampStartUs);
+        const endTime = formatTimestamp(frame.source.timestampEndUs);
+        if (startTime || endTime) {
+          appendText(
+            heading,
+            'span',
+            `${text('时间', 'Time')} ${startTime || '?'} - ${endTime || '?'}`,
+          );
+        }
+        appendText(
+          heading,
+          'span',
+          `${text('TCP 流偏移', 'TCP stream offset')} 0x${Number(frame.source.tcpStreamOffset).toString(16)}`,
+        );
+        if (frame.source.captureFileOffset != null) {
+          appendText(
+            heading,
+            'span',
+            `${text('抓包字节偏移', 'Capture byte offset')} 0x${Number(frame.source.captureFileOffset).toString(16)}`,
+          );
+        }
+      } else {
+        appendText(heading, 'span', `${text('偏移', 'Offset')} 0x${Number(frame.offset).toString(16)}`);
+      }
+      if (frame.compressed) {
+        appendText(heading, 'span', text('已压缩', 'compressed'), 'badge badge-warn');
+      }
       block.appendChild(heading);
 
       if (frame.issue) {
@@ -169,7 +280,24 @@
         wasm = compiled.instance.exports;
         if (!wasm.local_wire_process || !wasm.memory) throw new Error('Local parser could not initialize.');
 
-        const request = event.data;
+        let request = event.data;
+        if (event.data.captureFile) {
+          const file = event.data.captureFile;
+          if (file.size > 8 * 1024 * 1024) throw new Error('Capture exceeds local size limit.');
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          const chunks = [];
+          for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+            chunks.push(String.fromCharCode(...bytes.subarray(offset, offset + 0x8000)));
+          }
+          request = {
+            input: '',
+            encoding: 'auto',
+            framing: 'auto',
+            language: event.data.language,
+            captureBase64: btoa(chunks.join('')),
+            grpcPorts: event.data.grpcPorts,
+          };
+        }
         const encoded = new TextEncoder().encode(JSON.stringify(request));
         inputLength = encoded.length;
         inputPointer = wasm.local_wire_alloc(inputLength);
@@ -221,7 +349,7 @@
     status.textContent = text('输入或选项已更改；请重新运行本地解析。', 'Input or options changed; run local decoding again.');
   };
 
-  const runLocal = (event) => {
+  const runLocal = (event, requestOverride = null, timeoutMs = 750) => {
     event.preventDefault();
     event.stopImmediatePropagation();
     clearWorker();
@@ -246,10 +374,13 @@
       showError(text('无法启动本地 Worker；未向服务端回退。', 'Could not start the local worker; no server fallback was attempted.'));
       return;
     }
+    setBusy(true);
     timer = window.setTimeout(() => {
       clearWorker();
-      showError(text('本地解析超过 750 ms 限额，已停止；请缩小输入或显式切换服务端模式。', 'Local parsing exceeded the 750 ms limit and was stopped. Reduce the input or explicitly switch to Server mode.'));
-    }, 750);
+      showError(requestOverride?.captureFile
+        ? text('抓包分析超过 5 秒限额，已停止；可缩小文件或检查更少的端口。', 'Capture analysis exceeded the 5 second limit and was stopped. Reduce the file or inspect fewer ports.')
+        : text('本地解析超过 750 ms 限额，已停止；请缩小输入或显式切换服务端模式。', 'Local parsing exceeded the 750 ms limit and was stopped. Reduce the input or explicitly switch to Server mode.'));
+    }, timeoutMs);
     worker.onmessage = (message) => {
       clearWorker();
       if (!message.data || !message.data.ok) {
@@ -264,24 +395,71 @@
     };
 
     worker.postMessage({
-      input: document.getElementById('wire-local-input').value,
-      encoding: document.getElementById('wire-local-encoding').value,
-      framing: document.getElementById('wire-local-framing').value,
+      ...(requestOverride || {
+        input: document.getElementById('wire-local-input').value,
+        encoding: document.getElementById('wire-local-encoding').value,
+        framing: document.getElementById('wire-local-framing').value,
+      }),
       language: isEnglish ? 'en' : 'zh',
       wasmUrl: new URL('/_grpc_toolset/local-wire.wasm', window.location.href).href,
     });
   };
 
+  const runCapture = (event) => {
+    const file = captureInput?.files?.[0];
+    if (!file) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      showError(text('请先选择 PCAP 或 PCAPNG 文件。', 'Select a PCAP or PCAPNG file first.'));
+      return;
+    }
+    if (file.size > MAX_CAPTURE_BYTES) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      showError(text('文件超过 8 MiB 的本地处理上限。', 'The file exceeds the 8 MiB local-processing limit.'));
+      return;
+    }
+    runLocal(event, {
+      captureFile: file,
+      grpcPorts: grpcPorts.value,
+    }, 5000);
+  };
+
+  const cancelLocal = (event) => {
+    if (!worker) return;
+    event.preventDefault();
+    clearWorker();
+    showError(text('本地任务已取消；没有保留部分输出。', 'The local task was canceled; no partial output was retained.'));
+  };
+
   mode.addEventListener('change', updateMode);
   document.addEventListener('input', (event) => {
     const target = event.target;
-    if (target && target.id === 'wire-local-input') markStale();
+    if (target && ['wire-local-input', 'wire-local-grpc-ports'].includes(target.id)) markStale();
   });
   document.addEventListener('change', (event) => {
     const target = event.target;
-    if (target && ['wire-local-encoding', 'wire-local-framing'].includes(target.id)) markStale();
+    if (target && target.id === 'wire-local-capture-file') {
+      updateCaptureSelection();
+      markStale();
+    }
+    if (target && ['wire-local-encoding', 'wire-local-framing', 'wire-local-grpc-ports'].includes(target.id)) markStale();
   });
   document.addEventListener('click', (event) => {
+    const captureButton = event.target instanceof Element
+      ? event.target.closest('#wire-local-pcap-submit')
+      : null;
+    if (captureButton && mode.value === 'local') {
+      runCapture(event);
+      return;
+    }
+    const cancel = event.target instanceof Element
+      ? event.target.closest('#wire-local-cancel')
+      : null;
+    if (cancel) {
+      cancelLocal(event);
+      return;
+    }
     const target = event.target instanceof Element ? event.target.closest('#wire-local-submit') : null;
     if (target && mode.value === 'local') {
       runLocal(event);
@@ -301,4 +479,5 @@
     }
   }, true);
   updateMode();
+  updateCaptureSelection();
 })();

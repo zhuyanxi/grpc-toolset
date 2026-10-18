@@ -45,6 +45,92 @@ function grpcWebFrame(flag, payload) {
   return Buffer.concat([header, payload]);
 }
 
+function http2Frame(type, flags, streamId, payload) {
+  const header = Buffer.alloc(9);
+  header.writeUIntBE(payload.length, 0, 3);
+  header[3] = type;
+  header[4] = flags;
+  header.writeUInt32BE(streamId, 5);
+  return Buffer.concat([header, payload]);
+}
+
+function ethernetIpv4TcpPacket(sequence, flags, payload) {
+  const ethernet = Buffer.alloc(14);
+  ethernet.writeUInt16BE(0x0800, 12);
+
+  const ipv4 = Buffer.alloc(20);
+  ipv4[0] = 0x45;
+  ipv4.writeUInt16BE(ipv4.length + 20 + payload.length, 2);
+  ipv4.writeUInt16BE(1, 4);
+  ipv4.writeUInt16BE(0x4000, 6);
+  ipv4[8] = 64;
+  ipv4[9] = 6;
+  Buffer.from([10, 0, 0, 1]).copy(ipv4, 12);
+  Buffer.from([10, 0, 0, 2]).copy(ipv4, 16);
+
+  const tcp = Buffer.alloc(20);
+  tcp.writeUInt16BE(40000, 0);
+  tcp.writeUInt16BE(50051, 2);
+  tcp.writeUInt32BE(sequence, 4);
+  tcp[12] = 0x50;
+  tcp[13] = flags;
+  tcp.writeUInt16BE(65535, 14);
+  return Buffer.concat([ethernet, ipv4, tcp, payload]);
+}
+
+function syntheticGrpcPcap() {
+  const packets = [];
+  let sequence = 1000;
+  packets.push(ethernetIpv4TcpPacket(sequence, 0x02, Buffer.alloc(0)));
+  sequence += 1;
+
+  const headers = Buffer.concat([
+    Buffer.from([0x83, 0x86, 0x84, 0x00, 0x0c]),
+    Buffer.from('content-type'),
+    Buffer.from([0x10]),
+    Buffer.from('application/grpc'),
+  ]);
+  const setup = Buffer.concat([
+    Buffer.from('PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n'),
+    http2Frame(0x04, 0, 0, Buffer.alloc(0)),
+    http2Frame(0x01, 0x04, 1, headers),
+    http2Frame(0x01, 0x04, 3, headers),
+  ]);
+  packets.push(ethernetIpv4TcpPacket(sequence, 0x18, setup));
+  sequence += setup.length;
+
+  const grpcMessage = grpcFrame(Buffer.from([0x0a, 0x05, 0x68, 0x65, 0x6c, 0x6c, 0x6f]), false);
+  const firstData = http2Frame(0x00, 0, 1, grpcMessage.subarray(0, 5));
+  const split = 12;
+  packets.push(ethernetIpv4TcpPacket(sequence, 0x18, firstData.subarray(0, split)));
+  sequence += split;
+  packets.push(ethernetIpv4TcpPacket(sequence, 0x18, firstData.subarray(split)));
+  sequence += firstData.length - split;
+
+  const interleavedMessage = grpcFrame(Buffer.from([0x10, 0x07]), false);
+  const interleavedData = http2Frame(0x00, 0x01, 3, interleavedMessage);
+  packets.push(ethernetIpv4TcpPacket(sequence, 0x18, interleavedData));
+  sequence += interleavedData.length;
+
+  const finalData = http2Frame(0x00, 0x01, 1, grpcMessage.subarray(5));
+  packets.push(ethernetIpv4TcpPacket(sequence, 0x18, finalData));
+
+  const globalHeader = Buffer.alloc(24);
+  globalHeader.writeUInt32LE(0xa1b2c3d4, 0);
+  globalHeader.writeUInt16LE(2, 4);
+  globalHeader.writeUInt16LE(4, 6);
+  globalHeader.writeUInt32LE(65535, 16);
+  globalHeader.writeUInt32LE(1, 20);
+  const records = packets.map((packet, index) => {
+    const recordHeader = Buffer.alloc(16);
+    recordHeader.writeUInt32LE(index + 1, 0);
+    recordHeader.writeUInt32LE(packet.length, 8);
+    recordHeader.writeUInt32LE(packet.length, 12);
+    return Buffer.concat([recordHeader, packet]);
+  });
+  return Buffer.concat([globalHeader, ...records]);
+}
+
 function toHex(bytes) {
   return [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join(' ');
 }
@@ -418,6 +504,133 @@ test.describe('GTS-301 core browser regressions', () => {
     await page.getByRole('button', { name: 'Decode locally' }).click();
     await expect(page.locator('#wire-local-result-content'))
       .toContainText('This browser cannot run local WASM parsing');
+    await expect.poll(() => runtimePosts).toHaveLength(0);
+  });
+
+  test('imports cleartext h2c PCAP locally with interleaved streams and no upload', async ({ page }) => {
+    const runtimePosts = [];
+    await page.addInitScript(() => {
+      const NativeWorker = window.Worker;
+      window.__wireWorkerCreations = 0;
+      window.Worker = new Proxy(NativeWorker, {
+        construct(target, args) {
+          window.__wireWorkerCreations += 1;
+          return Reflect.construct(target, args);
+        },
+      });
+    });
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && request.url().includes('/_topcoat/runtime')) {
+        runtimePosts.push(request.postData() || '');
+      }
+    });
+    await page.goto('/wire?lang=en');
+    const initialWorkerCreations = await page.evaluate(() => window.__wireWorkerCreations);
+    const localOption = page.locator('#wire-processing-mode option[value="local"]');
+    test.skip(await localOption.isDisabled(), 'This build does not include the optional WASM target');
+
+    await page.locator('#wire-processing-mode').selectOption('local');
+    await expect(page.locator('#wire-local-input')).toBeVisible();
+    await page.locator('#wire-local-capture-file').setInputFiles({
+      name: 'synthetic.pcap',
+      mimeType: 'application/vnd.tcpdump.pcap',
+      buffer: syntheticGrpcPcap(),
+    });
+    await expect(page.locator('#wire-local-pcap-submit')).toBeEnabled();
+    await expect(page.locator('#wire-local-capture-status'))
+      .toContainText('the worker reads it only after Analyze');
+    expect(await page.evaluate(() => window.__wireWorkerCreations)).toBe(initialWorkerCreations);
+    await page.getByRole('button', { name: 'Analyze capture' }).click();
+    await expect.poll(() => page.evaluate(() => window.__wireWorkerCreations))
+      .toBe(initialWorkerCreations + 1);
+
+    const result = page.locator('#wire-local-result-content');
+    await expect(result).toContainText('Local decode complete');
+    await expect(result).toContainText('PCAP');
+    await expect(result).toContainText('HTTP/2 DATA frames');
+    await expect(result).toContainText('Capture byte offset');
+    const messages = result.locator('.frame-block');
+    await expect(messages).toHaveCount(2);
+    const streamOne = messages.filter({ hasText: 'HTTP/2 stream #1' });
+    const streamThree = messages.filter({ hasText: 'HTTP/2 stream #3' });
+    await expect(streamOne).toContainText('hello');
+    await expect(streamThree).toContainText('7');
+    await expect(streamOne).toContainText('TCP stream offset');
+    await expect(streamOne).toContainText('Packets #3-#6');
+    await expect(streamOne).toContainText('Time 3.000000s - 6.000000s');
+    await expect.poll(() => runtimePosts).toHaveLength(0);
+    expect(page.url()).not.toContain('synthetic.pcap');
+    expect(await page.evaluate(() => [localStorage.length, sessionStorage.length]))
+      .toEqual([0, 0]);
+
+    for (const width of VIEWPORTS) {
+      await expectNoHorizontalOverflow(page, width);
+    }
+  });
+
+  test('retains decoded messages and marks a truncated capture partial', async ({ page }) => {
+    const runtimePosts = [];
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && request.url().includes('/_topcoat/runtime')) {
+        runtimePosts.push(request.postData() || '');
+      }
+    });
+    await page.goto('/wire?lang=en');
+    const localOption = page.locator('#wire-processing-mode option[value="local"]');
+    test.skip(await localOption.isDisabled(), 'This build does not include the optional WASM target');
+
+    await page.locator('#wire-processing-mode').selectOption('local');
+    const truncatedRecord = Buffer.alloc(19);
+    truncatedRecord.writeUInt32LE(7, 0);
+    truncatedRecord.writeUInt32LE(64, 8);
+    truncatedRecord.writeUInt32LE(64, 12);
+    truncatedRecord.set([0xaa, 0xbb, 0xcc], 16);
+    await page.locator('#wire-local-capture-file').setInputFiles({
+      name: 'truncated.pcap',
+      mimeType: 'application/vnd.tcpdump.pcap',
+      buffer: Buffer.concat([syntheticGrpcPcap(), truncatedRecord]),
+    });
+    await page.getByRole('button', { name: 'Analyze capture' }).click();
+
+    const result = page.locator('#wire-local-result-content');
+    await expect(result).toContainText('Local decode incomplete');
+    await expect(result).toContainText('Partial capture result');
+    await expect(result)
+      .toContainText('A PCAP record is malformed or the file ends mid-record; earlier results are retained.');
+    const messages = result.locator('.frame-block');
+    await expect(messages).toHaveCount(2);
+    await expect(messages.filter({ hasText: 'HTTP/2 stream #1' })).toContainText('hello');
+    await expect(messages.filter({ hasText: 'HTTP/2 stream #3' })).toContainText('7');
+    await expect.poll(() => runtimePosts).toHaveLength(0);
+  });
+
+  test('cancels local capture parsing without server fallback', async ({ page }) => {
+    const runtimePosts = [];
+    await page.route('**/_grpc_toolset/local-wire.wasm', async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await route.continue();
+    });
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && request.url().includes('/_topcoat/runtime')) {
+        runtimePosts.push(request.postData() || '');
+      }
+    });
+    await page.goto('/wire?lang=en');
+    const localOption = page.locator('#wire-processing-mode option[value="local"]');
+    test.skip(await localOption.isDisabled(), 'This build does not include the optional WASM target');
+
+    await page.locator('#wire-processing-mode').selectOption('local');
+    await page.locator('#wire-local-capture-file').setInputFiles({
+      name: 'cancel-test.pcap',
+      mimeType: 'application/vnd.tcpdump.pcap',
+      buffer: syntheticGrpcPcap(),
+    });
+    await page.getByRole('button', { name: 'Analyze capture' }).click();
+    const cancel = page.getByRole('button', { name: 'Cancel' });
+    await expect(cancel).toBeEnabled();
+    await cancel.click();
+    await expect(page.locator('#wire-local-result-content'))
+      .toContainText('The local task was canceled');
     await expect.poll(() => runtimePosts).toHaveLength(0);
   });
 
