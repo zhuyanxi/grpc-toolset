@@ -98,6 +98,22 @@ HOST=127.0.0.1 PORT=8080 cargo run
 
 公网部署必须配置反向代理、CDN/WAF、错误上报、trace 和分析服务，不采集请求正文、Schema、JSON、解析字段值、hexdump、base64 输出或用户提供的 query 内容。公网 SEO 路由应将 `GRPC_TOOLSET_PUBLIC_URL` 设置为规范 HTTPS 来源；`GRPC_TOOLSET_ICP_NUMBER` 是可选配置。
 
+### 容器部署
+
+`deploy/Dockerfile` 用于构建可独立运行的镜像（根目录的 `Dockerfile` 仅用于导出静态二进制）。必须从仓库根目录构建，因为编译期需要嵌入运行时脚本和 WASM：
+
+```sh
+docker build -f deploy/Dockerfile -t grpc-toolset:local .
+docker run --rm --name grpc-toolset -p 1234:1234 \
+  -e GRPC_TOOLSET_PUBLIC_URL=https://grpc.example.com \
+  -v grpc-toolset-logs:/app/var/access-logs \
+  grpc-toolset:local
+```
+
+镜像以非 root 用户运行，默认 `HOST=0.0.0.0`、`PORT=1234`，并内置健康检查。监控日志写入 `/app/var/access-logs`；需要持久化或在宿主机查看时挂载该目录。其它运行参数通过环境变量传入，例如 `GRPC_TOOLSET_RPC_TARGETS`、`GRPC_TOOLSET_ICP_NUMBER`、`GRPC_TOOLSET_LIMIT_*` 和 `RUST_LOG`。
+
+GitHub Actions（`.github/workflows/docker-publish.yml`）在推送到 `main` / `master`、推送 `v*` 标签或手动触发时构建 `linux/amd64` 与 `linux/arm64` 镜像并推送 Docker Hub；Pull Request 只构建、不推送。推送前需配置仓库 Secrets：`DOCKERHUB_USERNAME` 与 `DOCKERHUB_TOKEN`（Access Token）。镜像名默认为 `<DOCKERHUB_USERNAME>/grpc-toolset`，可通过仓库变量 `DOCKERHUB_IMAGE` 覆盖为完整镜像名。
+
 ### 处理预算
 
 网页结果路径使用有界的产品默认值，避免大载荷或恶意构造输入生成无界字段表和输出字符串：

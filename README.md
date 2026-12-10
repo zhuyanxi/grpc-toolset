@@ -104,6 +104,22 @@ HOST=127.0.0.1 PORT=8080 cargo run
 
 Public deployments must configure the reverse proxy, CDN/WAF, error reporting, tracing, and analytics layers to exclude request bodies, schemas, JSON, decoded values, hexdumps, base64 output, and user-provided query content. `GRPC_TOOLSET_PUBLIC_URL` should be set to the canonical HTTPS origin for public SEO routes; `GRPC_TOOLSET_ICP_NUMBER` is optional.
 
+### Container deployment
+
+`deploy/Dockerfile` builds a standalone runtime image (the root `Dockerfile` only exports a static binary). Build from the repository root because the runtime script and WASM are embedded at compile time:
+
+```sh
+docker build -f deploy/Dockerfile -t grpc-toolset:local .
+docker run --rm --name grpc-toolset -p 1234:1234 \
+  -e GRPC_TOOLSET_PUBLIC_URL=https://grpc.example.com \
+  -v grpc-toolset-logs:/app/var/access-logs \
+  grpc-toolset:local
+```
+
+The image runs as a non-root user, defaults to `HOST=0.0.0.0` and `PORT=1234`, and includes a health check. Monitoring data is written to `/app/var/access-logs`; mount that path to persist or inspect it on the host. Other runtime settings are environment variables such as `GRPC_TOOLSET_RPC_TARGETS`, `GRPC_TOOLSET_ICP_NUMBER`, `GRPC_TOOLSET_LIMIT_*`, and `RUST_LOG`.
+
+GitHub Actions (`.github/workflows/docker-publish.yml`) builds `linux/amd64` and `linux/arm64` images and pushes them to Docker Hub on pushes to `main` / `master`, on `v*` tags, and on manual dispatch. Pull requests build only and never push. Configure the repository secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` (access token) before the first push. The image name defaults to `<DOCKERHUB_USERNAME>/grpc-toolset`; set the repository variable `DOCKERHUB_IMAGE` to override the full name.
+
 ### Processing budgets
 
 The web result paths use bounded product defaults so large or adversarial inputs do not create unbounded field tables or output strings:

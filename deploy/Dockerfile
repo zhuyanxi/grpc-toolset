@@ -1,0 +1,51 @@
+# Standalone runtime image. Build from the repository root:
+#   docker build -f deploy/Dockerfile -t grpc-toolset:local .
+
+ARG RUST_IMAGE=rust:1.99-bookworm
+FROM ${RUST_IMAGE} AS builder
+
+# Embed the browser-local parser WASM instead of disabling local wire mode.
+ENV GRPC_TOOLSET_LOCAL_WIRE_WASM=1
+
+WORKDIR /usr/src/app
+
+# Fetch crates first so source edits do not invalidate the dependency cache.
+COPY Cargo.toml Cargo.lock build.rs ./
+COPY .cargo ./.cargo
+RUN cargo fetch --locked
+
+COPY . .
+
+RUN rustup target add wasm32-unknown-unknown \
+    && cargo build --release --locked
+
+FROM debian:bookworm-slim AS runtime
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system grpc-toolset \
+    && useradd --system --gid grpc-toolset --home-dir /app --shell /usr/sbin/nologin grpc-toolset
+
+WORKDIR /app
+
+COPY --from=builder --chown=grpc-toolset:grpc-toolset \
+    /usr/src/app/target/release/grpc-toolset /usr/local/bin/grpc-toolset
+
+# Access analytics write Parquet files here; mount a volume to persist them.
+RUN install -d -o grpc-toolset -g grpc-toolset -m 0755 /app/var/access-logs
+
+USER grpc-toolset
+
+ENV HOST=0.0.0.0 \
+    PORT=1234 \
+    RUST_LOG=warn
+
+EXPOSE 1234
+
+VOLUME ["/app/var/access-logs"]
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD curl --fail --silent --show-error --max-time 5 "http://127.0.0.1:${PORT}/" >/dev/null || exit 1
+
+ENTRYPOINT ["/usr/local/bin/grpc-toolset"]
