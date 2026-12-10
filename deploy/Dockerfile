@@ -10,9 +10,14 @@ ENV GRPC_TOOLSET_LOCAL_WIRE_WASM=1
 WORKDIR /usr/src/app
 
 # Fetch crates first so source edits do not invalidate the dependency cache.
+# Cargo parses the manifest during fetch, so the declared bin and bench targets
+# must exist. These placeholders are overwritten by the real sources below.
 COPY Cargo.toml Cargo.lock build.rs ./
 COPY .cargo ./.cargo
-RUN cargo fetch --locked
+RUN mkdir -p src benches \
+    && printf 'fn main() {}\n' > src/main.rs \
+    && printf 'fn main() {}\n' > benches/protobuf.rs \
+    && cargo fetch --locked
 
 COPY . .
 
