@@ -29,6 +29,13 @@ flate2 = "1"
 hex = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"     # 访问日志里的 IP 哈希（不落原始 IP）
+
+# 访问监控：临时 Parquet 落盘 + DuckDB 本地查询，不引入任何数据库服务。
+arrow = "60.2.0"
+parquet = "60.2.0"
+# 静态链接 libduckdb：避免运行时依赖动态库搜索路径，也不需要任何数据库服务。
+duckdb = { version = "1.20001.0", default-features = false, features = ["bundled", "parquet"] }
 
 [build-dependencies]
 serde_json = "1"

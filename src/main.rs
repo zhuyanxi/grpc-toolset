@@ -2,6 +2,8 @@
 
 //! gRPC Toolset —— 基于 Topcoat 的 gRPC 消息调试与处理站点。
 
+mod access_analytics;
+mod access_log;
 mod components;
 mod errors;
 mod favicon;
@@ -83,8 +85,33 @@ fn embedded_assets() -> AssetConfig {
 
 #[tokio::main]
 async fn main() {
-    topcoat::start(
-        Router::builder()
+    // 访问监控：pathless Layer 采集全部请求；后台每 10 秒补一次落盘，
+    // 这样低频请求也不会长时间停在内存缓冲里。
+    let access_layer = match access_log::AccessLog::open() {
+        Ok(log) => {
+            access_log::install_global(log.clone());
+            let writer = log.clone();
+            tokio::spawn(async move {
+                let mut ticker = tokio::time::interval(std::time::Duration::from_secs(10));
+                loop {
+                    ticker.tick().await;
+                    let writer = writer.clone();
+                    match tokio::task::spawn_blocking(move || writer.flush()).await {
+                        Ok(Ok(())) => {}
+                        Ok(Err(err)) => eprintln!("access-log: 定时落盘失败：{err}"),
+                        Err(err) => eprintln!("access-log: 落盘任务失败：{err}"),
+                    }
+                }
+            });
+            Some(access_log::AccessLogLayer::new(log))
+        }
+        Err(err) => {
+            eprintln!("access-log: 监控未启用，无法初始化日志目录：{err}");
+            None
+        }
+    };
+
+    let mut builder = Router::builder()
             .route(RouteFn::new(
                 Method::GET,
                 EMBEDDED_ASSET_ROUTE,
@@ -104,9 +131,11 @@ async fn main() {
             .runtime()
             .discover()
             .layer(BodyLimit::max(rpc_stream::MAX_BODY_BYTES).at(rpc_stream::ROUTE))
-            .layer(BodyLimit::max(RUNTIME_BODY_LIMIT).at("/_topcoat"))
-            .build(),
-    )
-    .await
-    .unwrap();
+            .layer(BodyLimit::max(RUNTIME_BODY_LIMIT).at("/_topcoat"));
+
+    if let Some(layer) = access_layer {
+        builder = builder.layer(layer);
+    }
+
+    topcoat::start(builder.build()).await.unwrap();
 }

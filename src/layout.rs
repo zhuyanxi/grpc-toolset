@@ -13,11 +13,12 @@ use topcoat::{
 use crate::i18n::{Language, language_from_request, language_href};
 use crate::seo::{canonical_url, json_ld, localized_url, page_meta};
 
+// 访问监控页（/monitor）刻意不列入导航：仅供手动输入路由查看。
 const NAV: [(&str, &str, &str); 4] = [
     ("/", "概览", "Overview"),
     ("/wire", "无 Schema 解析", "Wire Decoder"),
-    ("/metadata", "状态与 Metadata", "Status & Metadata"),
     ("/schema", "Schema 编解码", "Schema Codec"),
+    ("/metadata", "状态与 Metadata", "Status & Metadata"),
 ];
 
 const FOOTER_NOTE_ZH: &str = "无 schema 解析基于线格式启发式推断，结果仅供参考；有 schema 路径由 protox + prost-reflect 动态编译，无需 protoc。";
@@ -242,6 +243,12 @@ async fn root(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
         .ok()
         .filter(|value| !value.trim().is_empty());
     let meta = page_meta(&current);
+    // 监控页不进索引：它不在导航和 sitemap 里，也不该被搜索引擎收录。
+    let robots = if current == "/monitor" {
+        "noindex,nofollow"
+    } else {
+        "index,follow"
+    };
     let canonical = canonical_url(&current, language);
     let chinese_url = localized_url(&current, Language::Chinese);
     let english_url = localized_url(&current, Language::English);
@@ -258,7 +265,7 @@ async fn root(cx: &Cx, slot: Slot<'_>) -> Result<impl View> {
                 <title>(meta.title(language))</title>
                 <meta name="description" content=(meta.description(language))>
                 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-                <meta name="robots" content="index,follow">
+                <meta name="robots" content=(robots)>
                 <meta property="og:type" content="website">
                 <meta property="og:site_name" content="gRPC Toolset">
                 <meta property="og:title" content=(meta.title(language))>

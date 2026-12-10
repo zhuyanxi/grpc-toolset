@@ -2,6 +2,7 @@
 
 pub mod home;
 pub mod metadata;
+pub mod monitor;
 pub mod privacy;
 pub mod schema;
 pub mod wire;

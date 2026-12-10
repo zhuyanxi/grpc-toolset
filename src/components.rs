@@ -337,3 +337,14 @@ pub async fn schema_table(rows: Vec<schema::Row>, language: Language) -> Result<
         </div>
     })
 }
+
+/// 信息 / 错误提示条。`tone` 取 `err` / `ok` / `info`。
+#[component]
+pub async fn banner(tone: &str, title: &str, body: String) -> Result<impl View> {
+    Ok(view! {
+        <div class=(format!("banner banner-{tone}")) role="status">
+            <div class="banner-title">(title)</div>
+            <div>(body)</div>
+        </div>
+    })
+}

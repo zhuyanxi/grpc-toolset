@@ -21,3 +21,6 @@ dist/*
 .DS_Store
 node_modules/
 deploy/grpc-toolset
+
+# 本地访问日志（Parquet 临时文件）
+var/

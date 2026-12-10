@@ -40,6 +40,13 @@
 
 粘贴按行分隔的响应 Headers/Trailers、HTTP 状态行或 grpcurl 的响应 Headers/Trailers 片段。检查器区分 HTTP 与 gRPC 状态，解码百分号编码的 `grpc-message` 并映射已知 `grpc-status`。缺失或重复状态不会被当作成功。Authorization、Cookie、敏感名称字段以及所有 `-bin` 内容均隐藏；二进制 Metadata 只验证 Base64 并统计字节数。
 
+### 访问监控（`/monitor`，不在导航中）
+
+页面未加入顶栏与 sitemap，仅供手动输入路由查看。请求元数据经 pathless Layer 采集，先缓冲再写成 `var/access-logs/dt=.../hour=.../part-*.parquet`，
+用静态链接的进程内 DuckDB 聚合，展示访问概况、趋势、热门页面与异常访问。
+不保存请求体、载荷、原始 IP 或 Header 值，也不需要任何外部数据库服务。
+完整字段、目录结构与查询逻辑见 [GTS-415 访问监控说明](docs/GTS-415-access-monitoring.zh-CN.md)。
+
 ## 运行
 
 ```sh
@@ -144,7 +151,9 @@ benchmark 使用合成的 `bytes payload = 1` Schema。大规格测试，尤其�
 
 ```text
 src/
-├── main.rs            路由装配（assets / runtime / discover + 请求体上限）
+├── main.rs            路由装配（assets / runtime / discover + 请求体上限 + 采集 Layer）
+├── access_log.rs      访问元数据缓冲、Parquet 分区写入、保留清理
+├── access_analytics.rs 进程内 DuckDB 聚合查询
 ├── i18n.rs             中英文协商、切换与文案选择
 ├── layout.rs          根布局：顶栏、导航、文档骨架
 ├── style.rs           样式，作为 /app.css 路由直接输出
@@ -152,7 +161,8 @@ src/
 ├── pages/
 │   ├── home.rs        概览：线类型速查、gRPC 分帧说明
 │   ├── wire.rs        无 Schema 解析页 + 结果 shard
-│   └── schema.rs      Schema 编解码页 + 反序列化 / 序列化两个 shard
+│   ├── schema.rs      Schema 编解码页 + 反序列化 / 序列化两个 shard
+│   └── monitor.rs     访问监控页 + 聚合结果 shard
 └── pb/
     ├── codec.rs       hex / base64 文本 ↔ 字节，hexdump
     ├── frame.rs       gRPC 长度前缀分帧

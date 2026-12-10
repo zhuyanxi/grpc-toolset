@@ -221,7 +221,7 @@ mod tests {
         let json = json_ld("/wire", Language::English);
 
         assert!(json.contains("WebApplication"));
-        assert!(json.contains("Inspect gRPC and protobuf binary messages"));
+        assert!(json.contains("Inspect schema-free protobuf"));
         assert!(json.contains("\"inLanguage\":\"en\""));
     }
 

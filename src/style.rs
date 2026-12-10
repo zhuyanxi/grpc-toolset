@@ -897,6 +897,60 @@ footer.foot {
   margin-top: 8px;
   text-align: center;
 }
+
+/* ---------- 访问监控 ---------- */
+
+.select-inline {
+  width: auto;
+  min-width: 132px;
+  padding: 4px 9px;
+  font-size: 12px;
+}
+
+.sect-gap { margin-top: 14px; }
+.err-text { color: var(--err); }
+
+.trend-chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  min-height: 152px;
+  overflow-x: auto;
+  padding-top: 6px;
+  border-bottom: 1px solid var(--line);
+}
+
+.trend-col {
+  flex: 1 0 14px;
+  min-width: 14px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+}
+
+.trend-bar {
+  width: 100%;
+  border-radius: 2px 2px 0 0;
+  background: linear-gradient(180deg, var(--accent), var(--accent-dim));
+}
+
+.trend-bar-peak {
+  background: linear-gradient(180deg, var(--violet), #5b46a8);
+}
+
+.trend-bar-error {
+  background: linear-gradient(180deg, var(--err), #7a2831);
+}
+
+.trend-label {
+  margin-top: 4px;
+  font-family: var(--mono);
+  font-size: 9px;
+  color: var(--fg-faint);
+  white-space: nowrap;
+}
 "##;
 
 #[route(GET "/app.css")]

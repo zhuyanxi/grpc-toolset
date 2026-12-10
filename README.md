@@ -40,6 +40,11 @@ Add up to four `.proto` files with normalized relative paths or import a binary 
 
 Paste line-oriented response headers and trailers, an HTTP status line, or grpcurl's response headers/trailers sections. The inspector keeps HTTP and gRPC status separate, decodes percent-encoded `grpc-message`, and maps known `grpc-status` values. Missing or duplicate statuses are never treated as success. Authorization, cookies, sensitive-name values, and all `-bin` contents are hidden; binary metadata is only base64-validated and counted.
 
+### Monitoring (`/monitor`, unlisted)
+
+The page is deliberately absent from the navigation and sitemap; open it by typing the route.
+Request metadata is captured by a pathless layer, buffered, and flushed into `var/access-logs/dt=.../hour=.../part-*.parquet`. An embedded, statically linked DuckDB aggregates the files into an overview, traffic trend, top pages, and anomaly tables. No payloads, raw IPs, header values, or external database services are involved. See [the monitoring design note](docs/GTS-415-access-monitoring.zh-CN.md) for fields, layout, and SQL.
+
 ## Running
 
 ```sh
