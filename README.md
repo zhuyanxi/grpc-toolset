@@ -118,7 +118,7 @@ docker run --rm --name grpc-toolset -p 1234:1234 \
 
 The image runs as a non-root user, defaults to `HOST=0.0.0.0` and `PORT=1234`, and includes a health check. Monitoring data is written to `/app/var/access-logs`; mount that path to persist or inspect it on the host. Other runtime settings are environment variables such as `GRPC_TOOLSET_RPC_TARGETS`, `GRPC_TOOLSET_ICP_NUMBER`, `GRPC_TOOLSET_LIMIT_*`, and `RUST_LOG`.
 
-GitHub Actions (`.github/workflows/docker-publish.yml`) builds `linux/amd64` and `linux/arm64` images and pushes them to Docker Hub on pushes to `main` / `master`, on `v*` tags, and on manual dispatch. Pull requests build only and never push. Configure the repository secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` (access token) before the first push. The image name defaults to `<DOCKERHUB_USERNAME>/grpc-toolset`; set the repository variable `DOCKERHUB_IMAGE` to override the full name.
+GitHub Actions (`.github/workflows/docker-publish.yml`) builds a `linux/amd64` image and pushes it to Docker Hub on pushes to `main` / `master`, on `v*` tags, and on manual dispatch. Pull requests build only and never push. Configure the repository secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` (access token) before the first push. The image name defaults to `<DOCKERHUB_USERNAME>/grpc-toolset`; set the repository variable `DOCKERHUB_IMAGE` to override the full name.
 
 ### Processing budgets
 

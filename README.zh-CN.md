@@ -112,7 +112,7 @@ docker run --rm --name grpc-toolset -p 1234:1234 \
 
 镜像以非 root 用户运行，默认 `HOST=0.0.0.0`、`PORT=1234`，并内置健康检查。监控日志写入 `/app/var/access-logs`；需要持久化或在宿主机查看时挂载该目录。其它运行参数通过环境变量传入，例如 `GRPC_TOOLSET_RPC_TARGETS`、`GRPC_TOOLSET_ICP_NUMBER`、`GRPC_TOOLSET_LIMIT_*` 和 `RUST_LOG`。
 
-GitHub Actions（`.github/workflows/docker-publish.yml`）在推送到 `main` / `master`、推送 `v*` 标签或手动触发时构建 `linux/amd64` 与 `linux/arm64` 镜像并推送 Docker Hub；Pull Request 只构建、不推送。推送前需配置仓库 Secrets：`DOCKERHUB_USERNAME` 与 `DOCKERHUB_TOKEN`（Access Token）。镜像名默认为 `<DOCKERHUB_USERNAME>/grpc-toolset`，可通过仓库变量 `DOCKERHUB_IMAGE` 覆盖为完整镜像名。
+GitHub Actions（`.github/workflows/docker-publish.yml`）在推送到 `main` / `master`、推送 `v*` 标签或手动触发时构建 `linux/amd64` 镜像并推送 Docker Hub；Pull Request 只构建、不推送。推送前需配置仓库 Secrets：`DOCKERHUB_USERNAME` 与 `DOCKERHUB_TOKEN`（Access Token）。镜像名默认为 `<DOCKERHUB_USERNAME>/grpc-toolset`，可通过仓库变量 `DOCKERHUB_IMAGE` 覆盖为完整镜像名。
 
 ### 处理预算
 
