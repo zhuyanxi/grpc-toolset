@@ -860,6 +860,8 @@ fn bounded_hex_output(bytes: &[u8], budget: &mut ResourceBudget) -> String {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::field_reassign_with_default)]
+
     use super::*;
     use crate::pb::limits::{LimitKind, ResourceLimits};
 

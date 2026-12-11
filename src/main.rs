@@ -68,6 +68,50 @@ fn local_wire_wasm(_cx: &Cx, _body: Body) -> RouteFuture<'_> {
     })
 }
 
+const HEALTH_ROUTE: &str = "/healthz";
+
+/// Lightweight liveness endpoint for container and load-balancer probes.
+fn healthz(_cx: &Cx, _body: Body) -> RouteFuture<'_> {
+    Box::pin(async {
+        Ok(Response::builder()
+            .header("Content-Type", "text/plain; charset=utf-8")
+            .header("Cache-Control", "no-store")
+            .body(Body::from(format!("ok {}\n", env!("CARGO_PKG_VERSION"))))
+            .expect("health response should be valid"))
+    })
+}
+
+fn print_help() {
+    println!(
+        "gRPC Toolset {}\n\n\
+         Usage:\n  grpc-toolset\n  grpc-toolset --version\n  grpc-toolset --help\n\n\
+         Runtime configuration:\n  HOST, PORT, GRPC_TOOLSET_PUBLIC_URL, GRPC_TOOLSET_ICP_NUMBER,\n  \
+         GRPC_TOOLSET_RPC_TARGETS, GRPC_TOOLSET_LIMIT_*\n\n\
+         See README.md or docs/CONFIGURATION.md for details.",
+        env!("CARGO_PKG_VERSION")
+    );
+}
+
+fn handle_cli() -> bool {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.is_empty() {
+        return false;
+    }
+    if args.len() > 1 {
+        eprintln!("grpc-toolset: unexpected extra arguments");
+        std::process::exit(2);
+    }
+    match args[0].as_str() {
+        "--version" | "-V" => println!("grpc-toolset {}", env!("CARGO_PKG_VERSION")),
+        "--help" | "-h" => print_help(),
+        other => {
+            eprintln!("grpc-toolset: unknown argument: {other}");
+            std::process::exit(2);
+        }
+    }
+    true
+}
+
 fn embedded_assets() -> AssetConfig {
     AssetConfig::hosted_at(
         "/_topcoat/assets",
@@ -85,6 +129,10 @@ fn embedded_assets() -> AssetConfig {
 
 #[tokio::main]
 async fn main() {
+    if handle_cli() {
+        return;
+    }
+
     // 访问监控：pathless Layer 采集全部请求；后台每 10 秒补一次落盘，
     // 这样低频请求也不会长时间停在内存缓冲里。
     let access_layer = match access_log::AccessLog::open() {
@@ -112,30 +160,34 @@ async fn main() {
     };
 
     let mut builder = Router::builder()
-            .route(RouteFn::new(
-                Method::GET,
-                EMBEDDED_ASSET_ROUTE,
-                embedded_runtime,
-            ))
-            .route(RouteFn::new(
-                Method::GET,
-                LOCAL_WIRE_WASM_ROUTE,
-                local_wire_wasm,
-            ))
-            .route(RouteFn::new(
-                Method::POST,
-                rpc_stream::ROUTE,
-                rpc_stream::handle,
-            ))
-            .assets(embedded_assets())
-            .runtime()
-            .discover()
-            .layer(BodyLimit::max(rpc_stream::MAX_BODY_BYTES).at(rpc_stream::ROUTE))
-            .layer(BodyLimit::max(RUNTIME_BODY_LIMIT).at("/_topcoat"));
+        .route(RouteFn::new(
+            Method::GET,
+            EMBEDDED_ASSET_ROUTE,
+            embedded_runtime,
+        ))
+        .route(RouteFn::new(Method::GET, HEALTH_ROUTE, healthz))
+        .route(RouteFn::new(
+            Method::GET,
+            LOCAL_WIRE_WASM_ROUTE,
+            local_wire_wasm,
+        ))
+        .route(RouteFn::new(
+            Method::POST,
+            rpc_stream::ROUTE,
+            rpc_stream::handle,
+        ))
+        .assets(embedded_assets())
+        .runtime()
+        .discover()
+        .layer(BodyLimit::max(rpc_stream::MAX_BODY_BYTES).at(rpc_stream::ROUTE))
+        .layer(BodyLimit::max(RUNTIME_BODY_LIMIT).at("/_topcoat"));
 
     if let Some(layer) = access_layer {
         builder = builder.layer(layer);
     }
 
-    topcoat::start(builder.build()).await.unwrap();
+    if let Err(err) = topcoat::start(builder.build()).await {
+        eprintln!("grpc-toolset: failed to start server: {err}");
+        std::process::exit(1);
+    }
 }

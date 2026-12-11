@@ -4,6 +4,10 @@ version = "0.1.0"
 edition = "2024"
 build = "build.rs"
 description = "gRPC 消息调试与处理工具集"
+license = "MIT"
+repository = "https://github.com/zhuyanxi/grpc-toolset"
+readme = "README.md"
+rust-version = "1.98"
 publish = false
 
 [dependencies]
@@ -53,3 +57,8 @@ harness = false
 
 [profile.dev]
 debug = false
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

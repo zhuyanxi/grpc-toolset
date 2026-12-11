@@ -1,6 +1,8 @@
 {
   "name": "grpc-toolset-browser-tests",
+  "description": "Browser regression tests for gRPC Toolset",
   "private": true,
+  "license": "MIT",
   "scripts": {
     "test:e2e": "playwright test",
     "test:e2e:headed": "playwright test --headed"

@@ -1,0 +1,83 @@
+name: Bug report
+description: Report a reproducible problem with synthetic data only
+title: "[Bug]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. Do not paste real payloads, `.proto` files,
+        tokens, customer data, or production traffic. Replace them with synthetic
+        data that still reproduces the issue. Security issues belong in the
+        private advisory channel, not here.
+
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: Release tag or commit SHA.
+      placeholder: v0.1.0 or 181487f
+    validations:
+      required: true
+
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: Deployment
+      options:
+        - Standalone binary
+        - Docker image
+        - From source
+    validations:
+      required: true
+
+  - type: input
+    id: platform
+    attributes:
+      label: OS and architecture
+      placeholder: Ubuntu 24.04 amd64 / macOS 15 arm64
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the page or route, actions, and relevant environment variables.
+      placeholder: |
+        1. Start with `HOST=127.0.0.1 PORT=8080 ./grpc-toolset`
+        2. Open `/wire`
+        3. Paste synthetic payload ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Include the visible error and status code. Redact sensitive values.
+    validations:
+      required: true
+
+  - type: textarea
+    id: input
+    attributes:
+      label: Minimal synthetic input
+      description: Hex/base64 payload, schema, or metadata lines. Never use real data.
+      render: text
+
+  - type: checkboxes
+    id: confirmations
+    attributes:
+      label: Confirmations
+      options:
+        - label: I have replaced all real payloads, schemas, tokens, and identifiers with synthetic data.
+          required: true
+        - label: This is not a security vulnerability; security reports use the private advisory channel.
+          required: true

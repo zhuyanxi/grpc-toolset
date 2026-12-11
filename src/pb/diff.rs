@@ -487,6 +487,8 @@ fn index_fields<'a>(
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::field_reassign_with_default)]
+
     use super::*;
     use crate::pb::limits::{LimitKind, ResourceLimits};
 

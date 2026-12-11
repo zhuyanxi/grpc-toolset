@@ -95,11 +95,12 @@ async fn dashboard(language: String, range: String, refresh: f64) -> Result<impl
     let (failed, error, report) = match access_log::global_log() {
         None => (
             true,
-            language.text(
-                "访问日志写入器未初始化。",
-                "The access log writer is not initialized.",
-            )
-            .to_owned(),
+            language
+                .text(
+                    "访问日志写入器未初始化。",
+                    "The access log writer is not initialized.",
+                )
+                .to_owned(),
             access_analytics::Report::default(),
         ),
         Some(log) => match access_analytics::load(log.dir(), &range, log.pending()) {
@@ -110,7 +111,12 @@ async fn dashboard(language: String, range: String, refresh: f64) -> Result<impl
 
     let failure_title = language.text("监控查询失败", "Monitoring query failed");
     let trend = fill_trend(&report);
-    let peak = trend.iter().map(|point| point.count).max().unwrap_or(1).max(1);
+    let peak = trend
+        .iter()
+        .map(|point| point.count)
+        .max()
+        .unwrap_or(1)
+        .max(1);
     let range_label = RANGES
         .iter()
         .find(|(key, _, _)| *key == report.range_key)

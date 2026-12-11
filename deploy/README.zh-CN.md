@@ -22,6 +22,8 @@ chmod +x install.sh
 sudo ./install.sh --domain grpc.example.com --email admin@example.com
 ```
 
+如果使用 Release 压缩包，二进制位于压缩包根目录；若它不在当前 `deploy/` 目录内，请加 `--binary ../grpc-toolset`。
+
 脚本会自动完成：
 
 - 安装 Caddy 官方软件源和所需软件；
@@ -183,7 +185,7 @@ Environment=GRPC_TOOLSET_PUBLIC_URL=https://grpc.example.com
 
 - `HOST=127.0.0.1`：应用不直接接受公网连接；
 - `PORT=1234`：与 Caddyfile 的 upstream 一致；
-- `RUST_LOG=warn`：避免调试日志意外携带过多请求上下文；
+- 应用只向 stderr 输出少量诊断信息，没有可调日志级别；
 - `MemoryMax=512M`：为单个服务进程设置基础内存上限，可按实际流量调整。
 
 受控 unary 与服务端流式 outbound RPC 默认关闭。模板只引用可选的 `/etc/grpc-toolset/rpc-targets.env`；该文件不存在或未设置 `GRPC_TOOLSET_RPC_TARGETS` 时，页面不能发起真实调用。只有完成部署方安全/滥用评审并配置出口网络策略后，才创建该文件并写入严格 JSON allowlist。每个目标必须使用公网数值 IPv4、独立 TLS DNS 名和精确方法名；用户不能输入地址。Bearer token 由调用者在页面逐次提供，不要放进 systemd 环境文件。流式调用复用同一目标/方法限制，并在客户端取消或离页时关闭上游连接。
@@ -201,7 +203,7 @@ sudo systemctl status grpc-toolset --no-pager
 先绕过 Caddy 做本机检查：
 
 ```sh
-curl --fail --silent --show-error http://127.0.0.1:1234/ >/dev/null
+curl --fail --silent --show-error http://127.0.0.1:1234/healthz >/dev/null
 ```
 
 如果检查失败，先查看应用日志和监听状态，不要继续配置证书：
@@ -322,7 +324,7 @@ sudo systemctl restart grpc-toolset
 生产环境请保持以下边界：
 
 - 不向公开实例提交密钥、PII、客户数据或未脱敏的生产流量；
-- Caddy 不启用访问日志，systemd 使用 `RUST_LOG=warn`，不要为了排障长期打开 debug 日志；
+- Caddy 不启用访问日志；应用没有可调日志级别，不要依赖 `RUST_LOG` 或长期打开调试输出；
 - 不在错误上报、trace、APM、CDN/WAF 或分析工具中采集请求正文和表单信号；
 - 继续保留 Caddy、应用和云防火墙的请求大小限制；
 - 应用端口只绑定回环地址，安全组和 UFW 都不要暴露 `1234`；

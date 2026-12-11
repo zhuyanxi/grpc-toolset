@@ -4,7 +4,7 @@
 | --- | --- |
 | Issue type | Story |
 | Status | approved |
-| Epic | 证据驱动的产品扩展（[现有 backlog](JIRA_STORIES.zh-CN.md)） |
+| Epic | 证据驱动的产品扩展（[现有 backlog](internal/JIRA_STORIES.zh-CN.md)） |
 | Priority | P2 候选；扩展排序：中（3/3） |
 | 建议工作量 | 13 SP，完成技术验证后校准 |
 | Labels | `privacy`, `wire`, `browser`, `performance` |

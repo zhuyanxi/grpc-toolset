@@ -28,18 +28,18 @@ checksum = "b0fc239e0f6cb375d2402d48afb92f76f5404fd1df208a41930ec81eda078bea"
 
 [[package]]
 name = "crc32fast"
-version = "1.5.2"
+version = "1.5.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "01a7799fd6b852db0e61728dde9a204c423b44d689dbd432522543614b490e78"
+checksum = "fd9ae8fcb3ea71b0b26338b4ffb13006bb175de8fd07921089a906ce7e5e6945"
 dependencies = [
  "cfg-if",
 ]
 
 [[package]]
 name = "flate2"
-version = "1.1.10"
+version = "1.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6e634e2e0ebac1ee034020da1ca582e17ffe4e0f5e985823721e168928136dcb"
+checksum = "626d4928326b646e70f65ed36fc7cf9f206bdb68a0019ee7c6b4709da4e084c4"
 dependencies = [
  "crc32fast",
  "miniz_oxide",
@@ -66,15 +66,15 @@ checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 
 [[package]]
 name = "itoa"
-version = "1.0.18"
+version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682"
+checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
 name = "memchr"
-version = "2.8.3"
+version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
+checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
 name = "miniz_oxide"
@@ -97,9 +97,9 @@ dependencies = [
 
 [[package]]
 name = "packet-dissector"
-version = "0.6.1"
+version = "0.6.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cbaa2c6f0e1d6ea3b6173ee19b8e9944851ad18a5300ea8dd96c8b8d14f65ea5"
+checksum = "ad482f1fa03935a444c9bf1939a42c51f3d5fe5abd791317d3483f7eeaabed3d"
 dependencies = [
  "packet-dissector-core",
  "packet-dissector-ethernet",
@@ -116,54 +116,54 @@ dependencies = [
 
 [[package]]
 name = "packet-dissector-core"
-version = "0.6.1"
+version = "0.6.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "44dff21446cf9f149ec196cbbf26846b48f18ea5baa42058b9942b7072e8096c"
+checksum = "a800b7c81eb0045c09746293c8fdae9888d10cd99088d54e673499526012ff3e"
 dependencies = [
  "thiserror",
 ]
 
 [[package]]
 name = "packet-dissector-ethernet"
-version = "0.6.1"
+version = "0.6.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c4ec084b7b7aa651ebb1403ef159d9fc6638033c063d71c1557eff1c68c727f0"
+checksum = "35ae001f6892b49f6d0b8a44146f344bd3bd296211f5544a402f35045954a3f7"
 dependencies = [
  "packet-dissector-core",
 ]
 
 [[package]]
 name = "packet-dissector-http2"
-version = "0.6.1"
+version = "0.6.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "49c868a07b97ecdfbf53118b8762b72d23c7d3a43132d2e0267f2613a870b4d7"
+checksum = "0f1f7423de068e4b64c8b18b2d96edf81f49fc0cbeda124d07f6a137f811d207"
 dependencies = [
  "packet-dissector-core",
 ]
 
 [[package]]
 name = "packet-dissector-ipv4"
-version = "0.6.1"
+version = "0.6.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2e4bd6046f4a9bce1752f9c9f41a698fa3e2408b26c6997fdc67461c56e3f6b0"
+checksum = "03c0f360ed88b0bfbd00bd9020a85b9ebc7425f935e257aff0b9448b51e0db6f"
 dependencies = [
  "packet-dissector-core",
 ]
 
 [[package]]
 name = "packet-dissector-ipv6"
-version = "0.6.1"
+version = "0.6.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e50a6275d543c18357e7f295a902ce1ae5799aa26fe0b4a23a53c2a28657aa6a"
+checksum = "269546973aff1a8984195ca926530202845b0b9b0401cf856b2bbb8f0f12c9dd"
 dependencies = [
  "packet-dissector-core",
 ]
 
 [[package]]
 name = "packet-dissector-linux-sll"
-version = "0.6.1"
+version = "0.6.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fb361de09169b9ab1e208ead9c9ca26f0af6e222f2a2fe98d307ceb5449b41c6"
+checksum = "c1db45cbb364e05a1e32e11b96fdeeb3eb652826d956b0745f81634d666ce0c9"
 dependencies = [
  "packet-dissector-core",
  "packet-dissector-ethernet",
@@ -171,9 +171,9 @@ dependencies = [
 
 [[package]]
 name = "packet-dissector-linux-sll2"
-version = "0.6.1"
+version = "0.6.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "72ae986f561ce5f75a5e75480294e330cd1e83cee56e274ba7ce1999d445f16a"
+checksum = "ca5b5949dc069b0a282a7df8109a3c4bd445c89828da081f644250d869620157"
 dependencies = [
  "packet-dissector-core",
  "packet-dissector-ethernet",
@@ -181,36 +181,36 @@ dependencies = [
 
 [[package]]
 name = "packet-dissector-null"
-version = "0.6.1"
+version = "0.6.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d38219b510fe6dcf03bb9770455175bdb63e53037c4174efcaa3cbb696ede555"
+checksum = "465de86e2001f1ecbaf3df37ef0454f0c8bca2e0941b6e4b7ce84a60a0a8328d"
 dependencies = [
  "packet-dissector-core",
 ]
 
 [[package]]
 name = "packet-dissector-raw-ip"
-version = "0.6.1"
+version = "0.6.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "69044e34e9a86d18d2800f601fdf7c3a972c35ff2365b34c809795529a0cefc9"
+checksum = "8d12004238a214387e2fa5c95e4d9aec34d7badcbfff3e3a6f678ea9990cbaba"
 dependencies = [
  "packet-dissector-core",
 ]
 
 [[package]]
 name = "packet-dissector-reassembly"
-version = "0.6.1"
+version = "0.6.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "01cc9f2a9e244fe65d0a6b7a659c307aa71edc2409f0fc9e91ffdd185f3b7d01"
+checksum = "7dd8a1ee0e6874fb20efe79eecd1e5afa1a07d243483b3ac8e6d3d4501fbc180"
 dependencies = [
  "thiserror",
 ]
 
 [[package]]
 name = "packet-dissector-tcp"
-version = "0.6.1"
+version = "0.6.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c3947576af7ff7e2557991dd57d6a2e0a8144dc525530136bf4ad444915fd60f"
+checksum = "cf35df2769686e8a8c4418a98ce0c5468a9fde83b81512fb0eb071d4fe1216c1"
 dependencies = [
  "packet-dissector-core",
 ]
@@ -255,9 +255,9 @@ dependencies = [
 
 [[package]]
 name = "serde"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
+checksum = "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
 dependencies = [
  "serde_core",
  "serde_derive",
@@ -265,18 +265,18 @@ dependencies = [
 
 [[package]]
 name = "serde_core"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48"
+checksum = "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28"
 dependencies = [
  "serde_derive",
 ]
 
 [[package]]
 name = "serde_derive"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348"
+checksum = "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -285,9 +285,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.151"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "itoa",
  "memchr",
@@ -304,9 +304,9 @@ checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
 
 [[package]]
 name = "syn"
-version = "3.0.6"
+version = "3.0.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8593e8e72159ed2257d083c7a454a85cbf854f37a0966d8d483aff8c8a3ebcee"
+checksum = "4ae9ccbea3a7b0b09443036490c8f34a8b1b760fd345e5c0dae0aac718faea79"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -335,9 +335,9 @@ dependencies = [
 
 [[package]]
 name = "unicode-ident"
-version = "1.0.26"
+version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d245f478577f809a851594d02313b640fb437e0bb33866753cff937863096954"
+checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
 name = "zmij"

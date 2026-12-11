@@ -445,18 +445,18 @@
 
 | 相对优先级 | 独立 Story | 交付目标 |
 | --- | --- | --- |
-| 高 1 | [GTS-401](GTS-401-compressed-grpc-frames.zh-CN.md) | 显式选择 gzip 后解压 gRPC 帧 |
-| 高 2 | [GTS-406](GTS-406-grpc-web-inspection.zh-CN.md) | gRPC-Web Binary/Text 消息及 trailer 检查 |
-| 高 3 | [GTS-404](GTS-404-multi-file-schema.zh-CN.md) | 临时多文件 `.proto` 与受控 import |
-| 高 4 | [GTS-407](GTS-407-descriptor-set-import.zh-CN.md) | 导入 FileDescriptorSet 并复用现有编解码 |
-| 高 5 | [GTS-408](GTS-408-payload-diff.zh-CN.md) | 两份 protobuf payload 对照 |
-| 高 6 | [GTS-409](GTS-409-schema-compatibility-diff.zh-CN.md) | 两版 Schema 的兼容性风险提示 |
-| 中 1 | [GTS-410](GTS-410-grpc-status-metadata.zh-CN.md) | gRPC 状态与 metadata 检查 |
-| 中 2 | [GTS-402](GTS-402-result-export.zh-CN.md) | 导出当前会话结果 |
-| 中 3 | [GTS-411](GTS-411-local-wire-processing.zh-CN.md) | 无 Schema 路径的浏览器本地解析 |
-| 远期 1 | [GTS-412](GTS-412-controlled-unary-grpc-client.zh-CN.md) | 受控测试目标的一元 RPC |
-| 远期 2 | [GTS-413](GTS-413-server-streaming-rpc.zh-CN.md) | 受控服务端流式 RPC |
-| 远期 3 | [GTS-414](GTS-414-pcap-grpc-import.zh-CN.md) | 明文 PCAP 中的 gRPC 消息提取 |
+| 高 1 | [GTS-401](../GTS-401-compressed-grpc-frames.zh-CN.md) | 显式选择 gzip 后解压 gRPC 帧 |
+| 高 2 | [GTS-406](../GTS-406-grpc-web-inspection.zh-CN.md) | gRPC-Web Binary/Text 消息及 trailer 检查 |
+| 高 3 | [GTS-404](../GTS-404-multi-file-schema.zh-CN.md) | 临时多文件 `.proto` 与受控 import |
+| 高 4 | [GTS-407](../GTS-407-descriptor-set-import.zh-CN.md) | 导入 FileDescriptorSet 并复用现有编解码 |
+| 高 5 | [GTS-408](../GTS-408-payload-diff.zh-CN.md) | 两份 protobuf payload 对照 |
+| 高 6 | [GTS-409](../GTS-409-schema-compatibility-diff.zh-CN.md) | 两版 Schema 的兼容性风险提示 |
+| 中 1 | [GTS-410](../GTS-410-grpc-status-metadata.zh-CN.md) | gRPC 状态与 metadata 检查 |
+| 中 2 | [GTS-402](../GTS-402-result-export.zh-CN.md) | 导出当前会话结果 |
+| 中 3 | [GTS-411](../GTS-411-local-wire-processing.zh-CN.md) | 无 Schema 路径的浏览器本地解析 |
+| 远期 1 | [GTS-412](../GTS-412-controlled-unary-grpc-client.zh-CN.md) | 受控测试目标的一元 RPC |
+| 远期 2 | [GTS-413](../GTS-413-server-streaming-rpc.zh-CN.md) | 受控服务端流式 RPC |
+| 远期 3 | [GTS-414](../GTS-414-pcap-grpc-import.zh-CN.md) | 明文 PCAP 中的 gRPC 消息提取 |
 
 ### GTS-401：支持用户明确选择的压缩 gRPC 帧解压
 

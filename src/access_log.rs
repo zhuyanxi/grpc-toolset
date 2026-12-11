@@ -16,11 +16,7 @@ use arrow::{
     datatypes::{DataType, Field, Schema},
     record_batch::RecordBatch,
 };
-use parquet::{
-    arrow::ArrowWriter,
-    basic::Compression,
-    file::properties::WriterProperties,
-};
+use parquet::{arrow::ArrowWriter, basic::Compression, file::properties::WriterProperties};
 use sha2::{Digest, Sha256};
 use topcoat::{
     context::Cx,
@@ -100,12 +96,7 @@ impl AccessLog {
         let salt = match fs::read_to_string(&salt_path) {
             Ok(value) if !value.trim().is_empty() => value.trim().to_owned(),
             _ => {
-                let seed = format!(
-                    "gts-{}:{}-{}",
-                    std::process::id(),
-                    now_ms(),
-                    rand_token()
-                );
+                let seed = format!("gts-{}:{}-{}", std::process::id(), now_ms(), rand_token());
                 let value = hex::encode(Sha256::digest(seed.as_bytes()))[..32].to_owned();
                 fs::write(&salt_path, &value)?;
                 value
@@ -138,10 +129,8 @@ impl AccessLog {
             state.buffer.len() >= FLUSH_ROWS || due
         };
 
-        if should_flush {
-            if let Err(err) = self.flush() {
-                eprintln!("access-log: 写入 Parquet 失败：{err}");
-            }
+        if should_flush && let Err(err) = self.flush() {
+            eprintln!("access-log: 写入 Parquet 失败：{err}");
         }
     }
 
@@ -167,12 +156,16 @@ impl AccessLog {
             .unwrap_or_else(now_ms);
 
         let (date, hour, _, _) = utc_parts(ts_ms);
-        let partition = self.dir.join(format!("dt={date}")).join(format!("hour={hour}"));
+        let partition = self
+            .dir
+            .join(format!("dt={date}"))
+            .join(format!("hour={hour}"));
         fs::create_dir_all(&partition)?;
 
-        let mut state = self.state.lock().map_err(|_| {
-            io::Error::other("access-log state lock poisoned")
-        })?;
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| io::Error::other("access-log state lock poisoned"))?;
         state.sequence += 1;
         let sequence = state.sequence;
         drop(state);
@@ -194,9 +187,10 @@ impl AccessLog {
 
         fs::rename(&tmp, &final_path)?;
 
-        let mut state = self.state.lock().map_err(|_| {
-            io::Error::other("access-log state lock poisoned")
-        })?;
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| io::Error::other("access-log state lock poisoned"))?;
         state.last_flush = Some(Instant::now());
 
         self.prune_if_due(&mut state);
@@ -233,10 +227,11 @@ impl AccessLog {
             };
             if let Some(date) = name.strip_prefix("dt=") {
                 // `YYYY-MM-DD` 可按字典序比较，避免引入 chrono。
-                if date.len() == 10 && date < cutoff.as_str() {
-                    if let Err(err) = fs::remove_dir_all(&path) {
-                        eprintln!("access-log: 删除 {name} 失败：{err}");
-                    }
+                if date.len() == 10
+                    && date < cutoff.as_str()
+                    && let Err(err) = fs::remove_dir_all(&path)
+                {
+                    eprintln!("access-log: 删除 {name} 失败：{err}");
                 }
             }
         }
@@ -275,19 +270,13 @@ fn build_batch(events: Vec<Event>) -> RecordBatch {
             events.iter().map(|e| e.path.as_str()).collect::<Vec<_>>(),
         )),
         Arc::new(StringArray::from(
-            events
-                .iter()
-                .map(|e| e.route_kind)
-                .collect::<Vec<_>>(),
+            events.iter().map(|e| e.route_kind).collect::<Vec<_>>(),
         )),
         Arc::new(Int32Array::from(
             events.iter().map(|e| e.status).collect::<Vec<_>>(),
         )),
         Arc::new(Int64Array::from(
-            events
-                .iter()
-                .map(|e| e.duration_ms)
-                .collect::<Vec<_>>(),
+            events.iter().map(|e| e.duration_ms).collect::<Vec<_>>(),
         )),
         Arc::new(StringArray::from(
             events
@@ -341,6 +330,10 @@ impl Layer for AccessLogLayer {
 
             let method_name = method(cx).as_str().to_owned();
             let raw_path = uri(cx).path().to_owned();
+            // Liveness probes are high-frequency operational traffic, not user visits.
+            if raw_path == "/healthz" {
+                return next.run(cx, body).await;
+            }
             let (path, route_kind) = normalize_path(&raw_path);
 
             let request_headers = headers(cx).clone();
@@ -405,7 +398,13 @@ fn normalize_path(path: &str) -> (String, &'static str) {
     let path = path.split('?').next().unwrap_or(path);
 
     const PAGES: [&str; 7] = [
-        "/", "/wire", "/schema", "/metadata", "/privacy", "/monitor", "/app.css",
+        "/",
+        "/wire",
+        "/schema",
+        "/metadata",
+        "/privacy",
+        "/monitor",
+        "/app.css",
     ];
 
     if path.starts_with("/_topcoat/runtime/shards/") {
@@ -562,6 +561,8 @@ fn rand_token() -> u64 {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::field_reassign_with_default)]
+
     use super::*;
 
     #[test]

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/zhuyanxi/grpc-toolset/security/advisories/new
+    about: Report parser, RPC, data-handling, or container issues privately.
+  - name: Data handling and logging checklist
+    url: https://github.com/zhuyanxi/grpc-toolset/blob/main/docs/DATA_HANDLING.md
+    about: Read before sharing logs, payloads, or deployment details.

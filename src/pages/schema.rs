@@ -3,6 +3,9 @@
 //! 页面持有全部输入状态，并把「已应用的 schema / 目标消息 / 已提交的载荷」
 //! 作为参数传给两个 `#[shard]`，反序列化与序列化各自独立重渲染。
 
+// Topcoat shard signatures follow the generated form field list.
+#![allow(clippy::too_many_arguments)]
+
 use topcoat::{
     Result,
     context::Cx,
@@ -140,34 +143,34 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
         .map(|target| target.id.clone())
         .unwrap_or_default();
     let rpc_target = signal(cx, move || initial_rpc_target.clone());
-    let rpc_method = signal(cx, || String::new());
+    let rpc_method = signal(cx, String::new);
     let rpc_request_json = signal(cx, || SAMPLE_RPC_JSON.to_owned());
-    let rpc_bearer_token = signal(cx, || String::new());
+    let rpc_bearer_token = signal(cx, String::new);
     let rpc_call_id = signal(cx, || 0usize);
-    let rpc_target_submitted = signal(cx, || String::new());
-    let rpc_method_submitted = signal(cx, || String::new());
-    let rpc_descriptor_submitted = signal(cx, || String::new());
-    let rpc_json_submitted = signal(cx, || String::new());
-    let rpc_token_submitted = signal(cx, || String::new());
+    let rpc_target_submitted = signal(cx, String::new);
+    let rpc_method_submitted = signal(cx, String::new);
+    let rpc_descriptor_submitted = signal(cx, String::new);
+    let rpc_json_submitted = signal(cx, String::new);
+    let rpc_token_submitted = signal(cx, String::new);
     let schema_mode = signal(cx, || "proto".to_owned());
-    let descriptor_set_base64 = signal(cx, || String::new());
+    let descriptor_set_base64 = signal(cx, String::new);
     let entry_file = signal(cx, || SAMPLE_FILE_NAME.to_owned());
     let proto = signal(cx, || SAMPLE_PROTO.to_owned());
     let applied_entry_file = signal(cx, || SAMPLE_FILE_NAME.to_owned());
     let applied = signal(cx, || SAMPLE_PROTO.to_owned());
     let file_count = signal(cx, || 1usize);
-    let import_2_name = signal(cx, || String::new());
-    let import_2_source = signal(cx, || String::new());
-    let import_3_name = signal(cx, || String::new());
-    let import_3_source = signal(cx, || String::new());
-    let import_4_name = signal(cx, || String::new());
-    let import_4_source = signal(cx, || String::new());
-    let applied_import_2_name = signal(cx, || String::new());
-    let applied_import_2_source = signal(cx, || String::new());
-    let applied_import_3_name = signal(cx, || String::new());
-    let applied_import_3_source = signal(cx, || String::new());
-    let applied_import_4_name = signal(cx, || String::new());
-    let applied_import_4_source = signal(cx, || String::new());
+    let import_2_name = signal(cx, String::new);
+    let import_2_source = signal(cx, String::new);
+    let import_3_name = signal(cx, String::new);
+    let import_3_source = signal(cx, String::new);
+    let import_4_name = signal(cx, String::new);
+    let import_4_source = signal(cx, String::new);
+    let applied_import_2_name = signal(cx, String::new);
+    let applied_import_2_source = signal(cx, String::new);
+    let applied_import_3_name = signal(cx, String::new);
+    let applied_import_3_source = signal(cx, String::new);
+    let applied_import_4_name = signal(cx, String::new);
+    let applied_import_4_source = signal(cx, String::new);
     let message = signal(cx, || SAMPLE_MESSAGE.to_owned());
 
     let payload = signal(cx, || SAMPLE_PAYLOAD.to_owned());
@@ -176,10 +179,10 @@ async fn schema_page(cx: &Cx) -> Result<impl View> {
 
     let json = signal(cx, || SAMPLE_JSON.to_owned());
     let json_committed = signal(cx, || SAMPLE_JSON.to_owned());
-    let compatibility_old = signal(cx, || String::new());
-    let compatibility_new = signal(cx, || String::new());
-    let compatibility_old_committed = signal(cx, || String::new());
-    let compatibility_new_committed = signal(cx, || String::new());
+    let compatibility_old = signal(cx, String::new);
+    let compatibility_new = signal(cx, String::new);
+    let compatibility_old_committed = signal(cx, String::new);
+    let compatibility_new_committed = signal(cx, String::new);
     let descriptor_max_bytes = ResourceBudget::configured()
         .limits()
         .max_payload_bytes

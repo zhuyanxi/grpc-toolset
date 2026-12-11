@@ -798,6 +798,8 @@ fn oneof_name(field: &FieldDescriptor) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::field_reassign_with_default)]
+
     use super::*;
     use crate::pb::limits::{LimitKind, ResourceLimits};
 

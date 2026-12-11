@@ -3,6 +3,7 @@
 .workbuddy
 
 node_modules
+fuzz
 target
 dist
 var

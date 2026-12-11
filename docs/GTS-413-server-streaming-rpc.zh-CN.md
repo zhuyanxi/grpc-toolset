@@ -4,7 +4,7 @@
 | --- | --- |
 | Issue type | Story |
 | Status | IMPLEMENTED（默认关闭；公网启用前仍需部署安全/滥用评审） |
-| Epic | 证据驱动的产品扩展（[现有 backlog](JIRA_STORIES.zh-CN.md)） |
+| Epic | 证据驱动的产品扩展（[现有 backlog](internal/JIRA_STORIES.zh-CN.md)） |
 | Priority | P3 远期；扩展排序：远期（2/3） |
 | 建议工作量 | 13 SP，传输方案验证后重估 |
 | Labels | `grpc-client`, `streaming`, `performance`, `security` |

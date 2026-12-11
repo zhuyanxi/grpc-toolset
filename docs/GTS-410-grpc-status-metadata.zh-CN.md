@@ -4,7 +4,7 @@
 | --- | --- |
 | Issue type | Story |
 | Status | approved |
-| Epic | 证据驱动的产品扩展（[现有 backlog](JIRA_STORIES.zh-CN.md)） |
+| Epic | 证据驱动的产品扩展（[现有 backlog](internal/JIRA_STORIES.zh-CN.md)） |
 | Priority | P2 候选；扩展排序：中（1/3） |
 | 建议工作量 | 5 SP，排期前校准 |
 | Labels | `grpc`, `metadata`, `status`, `privacy` |

@@ -36,7 +36,7 @@
 - 在无 Schema 页点击“载入示例”后，得到 29 字节、1 个 gRPC 帧、5 个字段、2 层嵌套的结果，并呈现字段表、候选解释与原始 hexdump。
 - 在 Schema 页，默认 Schema 可在内存编译，消息选择器显示 `helloworld.HelloReply`、`helloworld.HelloRequest` 和 `helloworld.Meta`；默认载荷可解为 JSON。
 
-对应实现主要位于 [src/pages/wire.rs](../src/pages/wire.rs)、[src/pages/schema.rs](../src/pages/schema.rs)、[src/pb](../src/pb)、[src/i18n.rs](../src/i18n.rs) 和 [src/seo.rs](../src/seo.rs)。
+对应实现主要位于 [src/pages/wire.rs](../../src/pages/wire.rs)、[src/pages/schema.rs](../../src/pages/schema.rs)、[src/pb](../../src/pb)、[src/i18n.rs](../../src/i18n.rs) 和 [src/seo.rs](../../src/seo.rs)。
 
 ## 3. 功能边界与产品定位
 

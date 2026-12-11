@@ -2,8 +2,22 @@
 
 [English version](README.md)
 
+[![CI](https://github.com/zhuyanxi/grpc-toolset/actions/workflows/ci.yml/badge.svg)](https://github.com/zhuyanxi/grpc-toolset/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Latest release](https://img.shields.io/github/v/release/zhuyanxi/grpc-toolset)](https://github.com/zhuyanxi/grpc-toolset/releases)
+
 基于 [Topcoat](https://github.com/tokio-rs/topcoat) 的 gRPC / protobuf 消息调试与处理站点。
 页面由 Rust 服务端渲染；服务端工作流使用 Topcoat signals + shards，`/wire` 可选本地模式则在 Web Worker 中运行同一套有界 Rust parser 的 WebAssembly 构建，无需独立 JavaScript 前端构建。
+
+## 状态
+
+`0.1.x` 为实验性版本，路由、环境变量与数据格式在 1.0 前可能变化。不要把它直接暴露在不可信公网流量下；请配合反向代理、限流与出口控制，并阅读 [SECURITY.md](SECURITY.md) 与 [docs/DATA_HANDLING.md](docs/DATA_HANDLING.md)。文档入口见 [docs/README.md](docs/README.md)。
+
+## 环境要求
+
+- Rust 1.98 或更高（已在 1.99 验证）。`rust-toolchain.toml` 固定了验证过的工具链与 `wasm32-unknown-unknown` target，执行 `rustup show` 即可安装。
+- Node.js 20 或更高，用于 Playwright 浏览器回归测试。
+- 源码构建支持 Linux 或 macOS；发布的容器镜像仅 `linux/amd64`，其它架构需自行从源码构建。
 
 ## 功能
 
@@ -47,6 +61,41 @@
 不保存请求体、载荷、原始 IP 或 Header 值，也不需要任何外部数据库服务。
 完整字段、目录结构与查询逻辑见 [GTS-415 访问监控说明](docs/GTS-415-access-monitoring.zh-CN.md)。
 
+## 安装
+
+### 容器镜像
+
+```sh
+docker pull <DOCKERHUB_USERNAME>/grpc-toolset:<tag>
+docker run --rm -p 1234:1234 \
+  -e GRPC_TOOLSET_PUBLIC_URL=https://grpc.example.com \
+  -v grpc-toolset-logs:/app/var/access-logs \
+  <DOCKERHUB_USERNAME>/grpc-toolset:<tag>
+```
+
+镜像仅提供 `linux/amd64`，以非 root 用户运行。详见[容器部署](#容器部署)与 [docs/CONFIGURATION.md](docs/CONFIGURATION.md)。
+
+### 发布二进制
+
+打 tag 的发布流水线会附上 `linux/amd64` tar 包、`SHA256SUMS` 与许可证文件。（`v0.1.0` 早于该流程，请使用容器镜像或从源码构建。）运行前先校验：
+
+```sh
+sha256sum -c SHA256SUMS --ignore-missing
+tar -xzf grpc-toolset-<tag>-linux-amd64.tar.gz
+./grpc-toolset --version
+```
+
+### 从源码构建
+
+```sh
+git clone https://github.com/zhuyanxi/grpc-toolset.git
+cd grpc-toolset
+rustup show
+cargo build --release --locked
+```
+
+使用 `topcoat dev` 时安装匹配的 CLI：`cargo install topcoat-cli@0.9 --locked`。
+
 ## 运行
 
 ```sh
@@ -71,7 +120,7 @@ cargo build --release
 
 ### 浏览器回归测试
 
-启用浏览器本地解析时，先安装 Rust target；GTS-301 的 Playwright 测试会自动在 `http://127.0.0.1:1234` 启动 `cargo run`，只使用合成载荷和 Schema：
+启用浏览器本地解析时，先安装 Rust target；Playwright 套件（[tests/e2e/core.spec.mjs](tests/e2e/core.spec.mjs)）会自动在 `http://127.0.0.1:1234` 启动 `cargo run`，只使用合成载荷和 Schema：
 
 ```sh
 rustup target add wasm32-unknown-unknown
@@ -96,11 +145,11 @@ GRPC_TOOLSET_LOCAL_WIRE_WASM=1 npm run test:e2e
 HOST=127.0.0.1 PORT=8080 cargo run
 ```
 
-公网部署必须配置反向代理、CDN/WAF、错误上报、trace 和分析服务，不采集请求正文、Schema、JSON、解析字段值、hexdump、base64 输出或用户提供的 query 内容。公网 SEO 路由应将 `GRPC_TOOLSET_PUBLIC_URL` 设置为规范 HTTPS 来源；`GRPC_TOOLSET_ICP_NUMBER` 是可选配置。
+公网部署必须配置反向代理、CDN/WAF、错误上报、trace 和分析服务，不采集请求正文、Schema、JSON、解析字段值、hexdump、base64 输出或用户提供的 query 内容。公网 SEO 路由应将 `GRPC_TOOLSET_PUBLIC_URL` 设置为规范 HTTPS 来源；`GRPC_TOOLSET_ICP_NUMBER` 是可选配置。单机 Ubuntu 部署见 [deploy/README.md](deploy/README.md)（英文）与 [deploy/README.zh-CN.md](deploy/README.zh-CN.md)。
 
 ### 容器部署
 
-`deploy/Dockerfile` 用于构建可独立运行的镜像（根目录的 `Dockerfile` 仅用于导出静态二进制）。必须从仓库根目录构建，因为编译期需要嵌入运行时脚本和 WASM：
+`deploy/Dockerfile` 用于构建可独立运行的镜像（根目录的 `Dockerfile.export` 仅用于导出静态二进制）。必须从仓库根目录构建，因为编译期需要嵌入运行时脚本和 WASM：
 
 ```sh
 docker build -f deploy/Dockerfile -t grpc-toolset:local .
@@ -110,7 +159,22 @@ docker run --rm --name grpc-toolset -p 1234:1234 \
   grpc-toolset:local
 ```
 
-镜像以非 root 用户运行，默认 `HOST=0.0.0.0`、`PORT=1234`，并内置健康检查。监控日志写入 `/app/var/access-logs`；需要持久化或在宿主机查看时挂载该目录。其它运行参数通过环境变量传入，例如 `GRPC_TOOLSET_RPC_TARGETS`、`GRPC_TOOLSET_ICP_NUMBER`、`GRPC_TOOLSET_LIMIT_*` 和 `RUST_LOG`。
+镜像以非 root 用户运行，默认 `HOST=0.0.0.0`、`PORT=1234`，并内置指向 `/healthz` 的健康检查（不计入访问统计）。监控日志写入 `/app/var/access-logs`；需要持久化或在宿主机查看时挂载该目录。其它运行参数通过环境变量传入，例如 `GRPC_TOOLSET_RPC_TARGETS`、`GRPC_TOOLSET_ICP_NUMBER` 和 `GRPC_TOOLSET_LIMIT_*`。发布镜像仅 `linux/amd64`，其它架构需从源码构建。
+
+### 配置
+
+完整说明见 [docs/CONFIGURATION.md](docs/CONFIGURATION.md)。
+
+| 变量 | 默认值 | 用途 |
+| --- | --- | --- |
+| `HOST` | `127.0.0.1`（二进制）；`0.0.0.0`（镜像） | 监听地址。 |
+| `PORT` | `3000`（二进制）；`1234`（镜像） | 监听端口。 |
+| `GRPC_TOOLSET_PUBLIC_URL` | 未设置 | 规范 HTTPS 来源，用于 sitemap、canonical 与 JSON-LD。 |
+| `GRPC_TOOLSET_ICP_NUMBER` | 未设置 | 可选的页脚备案号。 |
+| `GRPC_TOOLSET_RPC_TARGETS` | 未设置（关闭） | 出站 RPC 的 fail-closed JSON allowlist；见 [GTS-412](docs/GTS-412-controlled-unary-grpc-client.zh-CN.md)。 |
+| `GRPC_TOOLSET_LIMIT_*` | 有界默认值 | 解析与渲染预算；见[处理预算](#处理预算)。 |
+
+应用没有账号体系或内置认证。请把它放在自己的访问控制、TLS、请求体上限与出口策略之后。
 
 GitHub Actions（`.github/workflows/docker-publish.yml`）**仅在推送 `v*` 标签时触发**，构建 `linux/amd64` 镜像并推送 Docker Hub，镜像标签与 Git 标签完全一致（例如 `v1.2.3`）。推送前需配置仓库 Secrets：`DOCKERHUB_USERNAME` 与 `DOCKERHUB_TOKEN`（Access Token）。镜像名默认为 `<DOCKERHUB_USERNAME>/grpc-toolset`，可通过仓库变量 `DOCKERHUB_IMAGE` 覆盖为完整镜像名。
 
@@ -207,3 +271,15 @@ src/
 - gRPC-Web 检查只处理用户粘贴的 Binary/Text 响应体，不会调用服务或解释 trailer 值。
 - 无 Schema 解析是启发式的：候选解释可能同时出现多个，真实类型需要结合业务上下文判断。
 - 运行时端点会把页面里的信号（源码 + 载荷 + JSON）一起回传，请求体上限已放宽到 32 MiB。
+
+## 参与贡献
+
+工具链、CI 检查、浏览器测试与贡献许可说明见 [CONTRIBUTING.md](CONTRIBUTING.md)。提问与支持范围见 [SUPPORT.md](SUPPORT.md)，可复现的问题请使用 issue 表单。
+
+## 安全
+
+不要通过公开 issue 报告漏洞。请按 [SECURITY.md](SECURITY.md) 使用 GitHub 私密漏洞报告。数据边界与日志检查清单见 [docs/DATA_HANDLING.md](docs/DATA_HANDLING.md)。
+
+## 许可证
+
+MIT。详见 [LICENSE](LICENSE)。分发的二进制与容器镜像同时附带 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)；Docker 镜像内这两个文件位于 `/usr/share/licenses/grpc-toolset/`。

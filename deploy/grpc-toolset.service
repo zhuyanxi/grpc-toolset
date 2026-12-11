@@ -13,9 +13,8 @@ ExecStart=/opt/grpc-toolset/grpc-toolset
 Environment=HOST=127.0.0.1
 Environment=PORT=1234
 EnvironmentFile=-/etc/grpc-toolset/rpc-targets.env
-Environment=GRPC_TOOLSET_PUBLIC_URL=https://grpc.axiom-x.com.cn
+Environment=GRPC_TOOLSET_PUBLIC_URL=https://grpc.example.com
 # Environment=GRPC_TOOLSET_ICP_NUMBER=replace-with-real-number
-Environment=RUST_LOG=warn
 
 Restart=on-failure
 RestartSec=5s

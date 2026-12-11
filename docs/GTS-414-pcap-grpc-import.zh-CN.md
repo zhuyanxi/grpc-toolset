@@ -4,7 +4,7 @@
 | --- | --- |
 | Issue type | Story |
 | Status | DONE（浏览器本地处理） |
-| Epic | 证据驱动的产品扩展（[现有 backlog](JIRA_STORIES.zh-CN.md)） |
+| Epic | 证据驱动的产品扩展（[现有 backlog](internal/JIRA_STORIES.zh-CN.md)） |
 | Priority | P3 远期；扩展排序：远期（3/3） |
 | 建议工作量 | 13+ SP，完成技术与隐私验证后重估 |
 | Labels | `pcap`, `http2`, `grpc`, `privacy` |

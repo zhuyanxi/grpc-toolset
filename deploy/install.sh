@@ -333,12 +333,12 @@ systemctl restart grpc-toolset
 
 log "Waiting for grpc-toolset on 127.0.0.1:$APP_PORT"
 for _ in {1..20}; do
-    if curl --fail --silent --show-error --max-time 5 "http://127.0.0.1:$APP_PORT/" >/dev/null; then
+    if curl --fail --silent --show-error --max-time 5 "http://127.0.0.1:$APP_PORT/healthz" >/dev/null; then
         break
     fi
     sleep 1
 done
-if ! curl --fail --silent --show-error --max-time 5 "http://127.0.0.1:$APP_PORT/" >/dev/null; then
+if ! curl --fail --silent --show-error --max-time 5 "http://127.0.0.1:$APP_PORT/healthz" >/dev/null; then
     journalctl -u grpc-toolset -n 50 --no-pager >&2 || true
     die "grpc-toolset did not become ready on 127.0.0.1:$APP_PORT"
 fi

@@ -2,10 +2,13 @@
 name = "grpc-toolset-local-wire"
 version = "0.1.0"
 edition = "2024"
+description = "Browser-local wire parser WASM for grpc-toolset"
+license = "MIT"
+repository = "https://github.com/zhuyanxi/grpc-toolset"
 publish = false
 
 [lib]
-crate-type = ["cdylib"]
+crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 base64 = "0.22"

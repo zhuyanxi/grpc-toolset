@@ -175,7 +175,7 @@ pub fn decode_grpc_web_text_with_budget(
 
         let padded = chunk.contains(&b'=');
         let expected_len = if padded {
-            if chunk.len() % 4 != 0 {
+            if !chunk.len().is_multiple_of(4) {
                 return Err(invalid_grpc_web_text(language));
             }
             let padding = chunk.iter().rev().take_while(|byte| **byte == b'=').count();
@@ -244,7 +244,7 @@ pub fn parse_trailer_headers_with_budget(
     };
 
     for raw_line in bytes[..parse_len].split(|byte| *byte == b'\n') {
-        let line = raw_line.strip_suffix(&[b'\r']).unwrap_or(raw_line);
+        let line = raw_line.strip_suffix(b"\r").unwrap_or(raw_line);
         if line.is_empty() {
             continue;
         }
@@ -479,6 +479,8 @@ fn parse_frames_with_protocol(
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::field_reassign_with_default)]
+
     use super::*;
     use crate::pb::limits::{LimitKind, ResourceLimits};
     use flate2::{Compression, write::GzEncoder};

@@ -1,0 +1,29 @@
+name: Fuzz
+
+on:
+  schedule:
+    - cron: '0 4 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install toolchains
+        run: |
+          rustup show
+          rustup toolchain install nightly --profile minimal
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz --locked
+      - name: Fuzz wire decoder
+        working-directory: fuzz
+        run: cargo +nightly fuzz run wire -- -max_total_time=60 -max_len=65536
+      - name: Fuzz PCAP import
+        working-directory: fuzz
+        run: cargo +nightly fuzz run pcap -- -max_total_time=60 -max_len=65536

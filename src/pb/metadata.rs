@@ -425,15 +425,15 @@ pub fn inspect_with_budget(
         }
         if is_http_status && let Some(code) = http_status_code(value) {
             result.http_statuses.push(code);
-        } else if is_http_status {
-            if !push_issue(
+        } else if is_http_status
+            && !push_issue(
                 &mut result,
                 line_number,
                 language.text("HTTP status 格式无效", "Invalid HTTP status"),
                 budget,
-            ) {
-                break;
-            }
+            )
+        {
+            break;
         }
     }
 
@@ -467,6 +467,7 @@ fn reserve_field(result: &mut MetadataInspection, budget: &mut ResourceBudget) -
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn push_field(
     result: &mut MetadataInspection,
     source: MetadataSource,
@@ -705,6 +706,8 @@ fn grpc_status_name(code: u8) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::field_reassign_with_default)]
+
     use super::*;
     use crate::pb::limits::ResourceLimits;
 

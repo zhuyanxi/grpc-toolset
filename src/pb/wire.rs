@@ -585,7 +585,7 @@ fn try_text(bytes: &[u8], max_chars: usize, budget: &mut ResourceBudget) -> (Opt
         }
     } else {
         match std::str::from_utf8(&bytes[..shown]) {
-            Ok(text) => format!("{text}"),
+            Ok(text) => text.to_string(),
             Err(_) => return (None, false),
         }
     };
@@ -834,6 +834,8 @@ fn bounded_hex(bytes: &[u8], truncated: bool, budget: &mut ResourceBudget) -> St
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::field_reassign_with_default)]
+
     use super::*;
     use crate::pb::limits::{LimitKind, ResourceLimits};
 

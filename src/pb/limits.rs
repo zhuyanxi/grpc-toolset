@@ -370,19 +370,19 @@ impl ResourceBudget {
         }
         self.work_units = observed;
 
-        if let (Some(max_duration), Some(started)) = (self.limits.max_duration, &self.started) {
-            if started.elapsed() > max_duration {
-                return Err(self.hit(
-                    LimitKind::ElapsedTime,
-                    max_duration.as_millis().try_into().unwrap_or(usize::MAX),
-                    started
-                        .elapsed()
-                        .as_millis()
-                        .try_into()
-                        .unwrap_or(usize::MAX),
-                    self.work_units,
-                ));
-            }
+        if let (Some(max_duration), Some(started)) = (self.limits.max_duration, &self.started)
+            && started.elapsed() > max_duration
+        {
+            return Err(self.hit(
+                LimitKind::ElapsedTime,
+                max_duration.as_millis().try_into().unwrap_or(usize::MAX),
+                started
+                    .elapsed()
+                    .as_millis()
+                    .try_into()
+                    .unwrap_or(usize::MAX),
+                self.work_units,
+            ));
         }
 
         Ok(())
@@ -625,6 +625,8 @@ fn env_duration_ms(name: &str, fallback: Option<Duration>) -> Option<Duration> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::field_reassign_with_default)]
+
     use super::*;
 
     #[test]

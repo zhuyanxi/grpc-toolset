@@ -112,8 +112,10 @@ fn inspect(request: Request) -> Response {
         return inspect_capture(capture_base64, &request.grpc_ports, language);
     }
 
-    let mut limits = pb::limits::ResourceLimits::default();
-    limits.max_duration = None;
+    let limits = pb::limits::ResourceLimits {
+        max_duration: None,
+        ..Default::default()
+    };
     let mut budget = ResourceBudget::new_without_clock(limits);
     let bytes = match pb::codec::decode_with_budget(
         &request.input,
@@ -305,8 +307,10 @@ fn inspect_capture(capture_base64: &str, ports_input: &str, language: Language) 
     } = analyzed;
     let http2_data_frames = data_frames.len();
     let grpc_message_count = grpc_messages.len();
-    let mut limits = pb::limits::ResourceLimits::default();
-    limits.max_duration = None;
+    let limits = pb::limits::ResourceLimits {
+        max_duration: None,
+        ..Default::default()
+    };
     let mut budget = ResourceBudget::new_without_clock(limits);
     let mut complete = capture_complete;
     let mut frames = Vec::with_capacity(grpc_messages.len());
@@ -576,7 +580,9 @@ fn error_response(error: String, limit: Option<String>) -> Response {
     }
 }
 
-fn process_json(input: &[u8]) -> Vec<u8> {
+/// Process one local-wire JSON request and return a JSON response.
+/// Exposed for the WASM ABI and the fuzz harness in `fuzz/`.
+pub fn process_json(input: &[u8]) -> Vec<u8> {
     let response = match serde_json::from_slice::<Request>(input) {
         Ok(request) => inspect(request),
         Err(_) => error_response("Invalid local request".to_owned(), None),
@@ -599,6 +605,10 @@ pub extern "C" fn local_wire_alloc(length: usize) -> *mut u8 {
     Box::into_raw(vec![0u8; length].into_boxed_slice()) as *mut u8
 }
 
+/// # Safety
+///
+/// `pointer` must be either null or a pointer returned by `local_wire_alloc`, and
+/// `length` must be the same length that was passed to `local_wire_alloc`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn local_wire_dealloc(pointer: *mut u8, length: usize) {
     if !pointer.is_null() {
@@ -607,6 +617,11 @@ pub unsafe extern "C" fn local_wire_dealloc(pointer: *mut u8, length: usize) {
     }
 }
 
+/// # Safety
+///
+/// `pointer` must be either null or point to `length` readable bytes returned by
+/// `local_wire_alloc`. The returned packed pointer stays owned by the caller and
+/// must be released with `local_wire_dealloc` using the decoded length.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn local_wire_process(pointer: *const u8, length: usize) -> u64 {
     if pointer.is_null() {

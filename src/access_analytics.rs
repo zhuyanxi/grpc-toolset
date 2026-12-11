@@ -147,7 +147,10 @@ pub fn load(dir: &Path, range_key: &str, pending: usize) -> Result<Report, Strin
 }
 
 fn parquet_glob(dir: &Path) -> String {
-    dir.join("**").join("*.parquet").to_string_lossy().into_owned()
+    dir.join("**")
+        .join("*.parquet")
+        .to_string_lossy()
+        .into_owned()
 }
 
 fn count_parquet(dir: &Path) -> usize {
@@ -201,7 +204,12 @@ fn overview(conn: &Connection, glob: &str, since: i64) -> Result<Overview, Strin
     .map_err(|e| e.to_string())
 }
 
-fn trend(conn: &Connection, glob: &str, since: i64, bucket: i64) -> Result<Vec<TrendPoint>, String> {
+fn trend(
+    conn: &Connection,
+    glob: &str,
+    since: i64,
+    bucket: i64,
+) -> Result<Vec<TrendPoint>, String> {
     let sql = format!(
         "SELECT (ts_ms / ?) * ? AS bucket, \
                 count(*)::BIGINT AS n, \
@@ -222,7 +230,8 @@ fn trend(conn: &Connection, glob: &str, since: i64, bucket: i64) -> Result<Vec<T
         })
         .map_err(|e| e.to_string())?;
 
-    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())
 }
 
 fn top_pages(conn: &Connection, glob: &str, since: i64) -> Result<Vec<TopPage>, String> {
@@ -248,7 +257,8 @@ fn top_pages(conn: &Connection, glob: &str, since: i64) -> Result<Vec<TopPage>, 
         })
         .map_err(|e| e.to_string())?;
 
-    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())
 }
 
 fn errors(conn: &Connection, glob: &str, since: i64) -> Result<Vec<ErrorRow>, String> {
@@ -271,7 +281,8 @@ fn errors(conn: &Connection, glob: &str, since: i64) -> Result<Vec<ErrorRow>, St
         })
         .map_err(|e| e.to_string())?;
 
-    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())
 }
 
 fn slow(conn: &Connection, glob: &str, since: i64) -> Result<Vec<SlowRow>, String> {
@@ -295,7 +306,8 @@ fn slow(conn: &Connection, glob: &str, since: i64) -> Result<Vec<SlowRow>, Strin
         })
         .map_err(|e| e.to_string())?;
 
-    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())
 }
 
 fn bursts(
@@ -324,5 +336,6 @@ fn bursts(
         })
         .map_err(|e| e.to_string())?;
 
-    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())
 }

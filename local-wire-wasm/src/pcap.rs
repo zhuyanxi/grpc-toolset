@@ -42,7 +42,6 @@ pub(crate) struct Http2DataFrame {
     pub tcp_stream_id: u32,
     pub direction: String,
     pub http2_stream_id: u32,
-    pub flags: u8,
     pub payload: Vec<u8>,
     pub stream_offset: usize,
     pub packet_index: usize,
@@ -63,7 +62,6 @@ pub(crate) struct GrpcMessage {
     pub packet_end: usize,
     pub timestamp_start_us: Option<i64>,
     pub timestamp_end_us: Option<i64>,
-    pub declared_len: Option<u32>,
     pub compressed: bool,
     pub payload: Vec<u8>,
     pub issue: Option<&'static str>,
@@ -107,7 +105,6 @@ impl FlowDirectionKey {
 struct TcpPacketInfo<'a> {
     key: FlowDirectionKey,
     payload_sequence: u32,
-    flags: u8,
     payload_offset: usize,
     payload_file_offset: usize,
     payload: &'a [u8],
@@ -814,7 +811,6 @@ pub(crate) fn collect_http2_data_frames(
                 tcp_stream_id: info.key.tcp_stream_id,
                 direction: info.key.label(),
                 http2_stream_id,
-                flags,
                 payload: grpc_payload.to_vec(),
                 stream_offset,
                 packet_index: location.map_or(packet.index, |location| location.packet_index),
@@ -936,7 +932,6 @@ fn assemble_grpc_frames(
                 messages.push(grpc_message(
                     &key,
                     origin,
-                    Some(declared_len),
                     compressed_flag == 1,
                     Vec::new(),
                     Some("gRPC message exceeded its size limit"),
@@ -964,16 +959,15 @@ fn assemble_grpc_frames(
             messages.push(grpc_message(
                 &key,
                 origin,
-                Some(declared_len),
                 compressed,
                 payload,
                 message_issue,
             ));
             buffered_bytes = buffered_bytes.saturating_sub(total_len);
             assembler.consume(total_len);
-            if message_issue.is_some() {
+            if let Some(message_issue) = message_issue {
                 complete = false;
-                issue.get_or_insert(message_issue.unwrap());
+                issue.get_or_insert(message_issue);
             }
             if messages.len() >= MAX_MESSAGES {
                 complete = false;
@@ -993,18 +987,9 @@ fn assemble_grpc_frames(
             break;
         }
         let origin = assembler.origin_for(assembler.bytes.len());
-        let declared_len = (assembler.bytes.len() >= 5).then(|| {
-            u32::from_be_bytes([
-                assembler.bytes[1],
-                assembler.bytes[2],
-                assembler.bytes[3],
-                assembler.bytes[4],
-            ])
-        });
         messages.push(grpc_message(
             &key,
             origin,
-            declared_len,
             assembler.bytes.first() == Some(&1),
             Vec::new(),
             Some("Incomplete gRPC message at the end of the capture"),
@@ -1019,7 +1004,6 @@ fn assemble_grpc_frames(
 fn grpc_message(
     key: &GrpcAssemblyKey,
     origin: GrpcOrigin,
-    declared_len: Option<u32>,
     compressed: bool,
     payload: Vec<u8>,
     issue: Option<&'static str>,
@@ -1034,7 +1018,6 @@ fn grpc_message(
         packet_end: origin.packet_end,
         timestamp_start_us: origin.timestamp_start_us,
         timestamp_end_us: origin.timestamp_end_us,
-        declared_len,
         compressed,
         payload,
         issue,
@@ -1151,7 +1134,6 @@ fn tcp_packet_info<'a>(
             destination_port,
         },
         payload_sequence,
-        flags,
         payload_offset,
         payload_file_offset: packet.file_offset.saturating_add(payload_offset),
         payload,
@@ -1556,7 +1538,6 @@ mod tests {
                 tcp_stream_id: 1,
                 direction: "10.0.0.1:40000 -> 10.0.0.2:50051".to_owned(),
                 http2_stream_id: 1,
-                flags: 0,
                 payload: vec![1, 0, 0, 0, 2, 0x08, 1],
                 stream_offset: 100,
                 packet_index: 1,
@@ -1570,7 +1551,6 @@ mod tests {
                 tcp_stream_id: 1,
                 direction: "10.0.0.1:40000 -> 10.0.0.2:50051".to_owned(),
                 http2_stream_id: 3,
-                flags: 0,
                 payload: vec![0, 0, 0, 0, 4, 0x0a],
                 stream_offset: 200,
                 packet_index: 2,
@@ -1606,7 +1586,6 @@ mod tests {
                 tcp_stream_id: 1,
                 direction: direction.clone(),
                 http2_stream_id: 1,
-                flags: 0,
                 payload: vec![0, 0, 0, 0, 0],
                 stream_offset: index * 5,
                 packet_index: index,
@@ -1621,7 +1600,6 @@ mod tests {
             tcp_stream_id: 1,
             direction,
             http2_stream_id: 3,
-            flags: 0,
             payload: vec![0, 0, 0],
             stream_offset: 640,
             packet_index: 128,

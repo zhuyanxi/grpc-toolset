@@ -18,8 +18,8 @@ use crate::{
 async fn metadata_page(cx: &Cx) -> Result<impl View> {
     let language = language_from_request(cx);
     let language_code = signal(cx, || language.code().to_owned());
-    let draft = signal(cx, || String::new());
-    let submitted = signal(cx, || String::new());
+    let draft = signal(cx, String::new);
+    let submitted = signal(cx, String::new);
 
     Ok(view! {
         <div class="page-head">

@@ -132,7 +132,7 @@ fn clean_hex(input: &str) -> String {
 }
 
 fn is_hex(cleaned: &str) -> bool {
-    !cleaned.is_empty() && cleaned.len() % 2 == 0
+    !cleaned.is_empty() && cleaned.len().is_multiple_of(2)
 }
 
 fn decode_hex(
@@ -149,7 +149,7 @@ fn decode_hex(
             )
             .to_owned());
     }
-    if cleaned.len() % 2 != 0 {
+    if !cleaned.len().is_multiple_of(2) {
         return Err(format!(
             "{} ({}){}",
             language.text(
@@ -293,6 +293,8 @@ pub fn hexdump_with_budget(
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::field_reassign_with_default)]
+
     use super::*;
     use crate::pb::limits::{LimitKind, ResourceLimits};
 

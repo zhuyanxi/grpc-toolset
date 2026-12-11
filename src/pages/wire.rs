@@ -79,10 +79,10 @@ async fn wire_page(cx: &Cx) -> Result<impl View> {
     let encoding = signal(cx, || "auto".to_owned());
     let framing = signal(cx, || "auto".to_owned());
     let compression = signal(cx, || "identity".to_owned());
-    let diff_left = signal(cx, || String::new());
-    let diff_right = signal(cx, || String::new());
-    let diff_left_committed = signal(cx, || String::new());
-    let diff_right_committed = signal(cx, || String::new());
+    let diff_left = signal(cx, String::new);
+    let diff_right = signal(cx, String::new);
+    let diff_left_committed = signal(cx, String::new);
+    let diff_right_committed = signal(cx, String::new);
     let diff_encoding = signal(cx, || "auto".to_owned());
     let diff_framing = signal(cx, || "auto".to_owned());
     let diff_compression = signal(cx, || "identity".to_owned());
@@ -942,9 +942,8 @@ fn analyze(
     let mut frames_out = Vec::new();
     let mut total_fields = 0usize;
     let mut max_depth = 0usize;
-    let analysis_limit;
 
-    if framed {
+    let analysis_limit = if framed {
         let parsed = if grpc_web {
             frame::parse_grpc_web_frames_with_budget(&bytes, language, &mut budget)
         } else {
@@ -1045,7 +1044,7 @@ fn analyze(
                 depth,
             });
         }
-        analysis_limit = branch_limit.or(budget.report());
+        branch_limit.or(budget.report())
     } else {
         let (rows, error, depth, message_limit) = decode_message(&bytes, language, &mut budget);
         total_fields = rows.len();
@@ -1067,8 +1066,8 @@ fn analyze(
             error_text: error.unwrap_or_default(),
             depth,
         });
-        analysis_limit = message_limit.or(budget.report());
-    }
+        message_limit.or(budget.report())
+    };
 
     let base64 = codec::to_base64_with_budget(&display_bytes, &mut budget);
     let dump = codec::hexdump_with_budget(&display_bytes, language, &mut budget);

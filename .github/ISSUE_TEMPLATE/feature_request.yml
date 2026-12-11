@@ -1,0 +1,45 @@
+name: Feature request
+description: Suggest a focused improvement or new workflow
+title: "[Feature]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please describe the problem and the decision it would improve. This project
+        favors bounded, auditable processing over broad feature surface.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What are you trying to accomplish, and what is blocked today?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+      description: Describe the smallest useful change, including UI, route, or configuration impact.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Existing workarounds, other tools, or narrower options.
+
+  - type: textarea
+    id: data
+    attributes:
+      label: Data handling impact
+      description: Does this send new data to the server, store data, or call external services?
+
+  - type: checkboxes
+    id: confirmations
+    attributes:
+      label: Confirmations
+      options:
+        - label: I have not included real payloads, schemas, tokens, or production data.
+          required: true

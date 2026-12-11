@@ -1,0 +1,17 @@
+ARG RUST_IMAGE=rust:1.99-bookworm
+ARG BUILD_PLATFORM=linux/amd64
+FROM --platform=${BUILD_PLATFORM} ${RUST_IMAGE} AS builder
+
+WORKDIR /usr/src/app
+COPY . .
+
+# build release
+RUN cargo build --release --locked
+
+# use scratch to export binary
+FROM scratch AS exporter
+# Export the binary and license files:
+# docker build -f Dockerfile.export --platform linux/amd64 --output type=local,dest=./dist .
+COPY --from=builder /usr/src/app/target/release/grpc-toolset /
+COPY --from=builder /usr/src/app/LICENSE /
+COPY --from=builder /usr/src/app/THIRD_PARTY_NOTICES.md /
