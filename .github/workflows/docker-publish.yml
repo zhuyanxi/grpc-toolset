@@ -1,17 +1,13 @@
-# Builds a linux/amd64 runtime image and publishes it to Docker Hub.
+# Builds a linux/amd64 runtime image on tag pushes and publishes it to Docker Hub.
+# The Docker Hub tag is identical to the pushed Git tag (for example v1.2.3).
 # Required repository secrets: DOCKERHUB_USERNAME, DOCKERHUB_TOKEN.
 # Optional repository variable: DOCKERHUB_IMAGE (full image name, e.g. user/grpc-toolset).
-# Pull requests only build the image; they never log in or push.
 
 name: Build and publish Docker image
 
 on:
   push:
-    branches: [main, master]
     tags: ['v*']
-  pull_request:
-    branches: [main, master]
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -34,25 +30,18 @@ jobs:
         uses: docker/setup-buildx-action@v3
 
       - name: Log in to Docker Hub
-        if: github.event_name != 'pull_request'
         uses: docker/login-action@v3
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Collect image tags
+      - name: Use Git tag as image tag
         id: meta
         uses: docker/metadata-action@v5
         with:
           images: ${{ env.IMAGE_NAME }}
           tags: |
-            type=ref,event=branch
             type=ref,event=tag
-            type=ref,event=pr
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=sha
-            type=raw,value=latest,enable={{is_default_branch}}
 
       - name: Build and push image
         uses: docker/build-push-action@v6
@@ -60,7 +49,7 @@ jobs:
           context: .
           file: ${{ env.DOCKERFILE }}
           platforms: linux/amd64
-          push: ${{ github.event_name != 'pull_request' }}
+          push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
