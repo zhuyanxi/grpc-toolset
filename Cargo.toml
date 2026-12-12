@@ -1,6 +1,6 @@
 [package]
 name = "grpc-toolset"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 build = "build.rs"
 description = "gRPC 消息调试与处理工具集"

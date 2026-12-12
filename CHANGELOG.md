@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-12
+
 ### Added
 
 - MIT license and third-party notices are now shipped inside the container image
@@ -51,5 +53,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Standalone binary, `linux/amd64` container image, and Ubuntu + Caddy deployment
   templates.
 
-[Unreleased]: https://github.com/zhuyanxi/grpc-toolset/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/zhuyanxi/grpc-toolset/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/zhuyanxi/grpc-toolset/releases/tag/v0.1.1
 [0.1.0]: https://github.com/zhuyanxi/grpc-toolset/releases/tag/v0.1.0

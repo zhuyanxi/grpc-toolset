@@ -1,6 +1,6 @@
 [package]
 name = "grpc-toolset-local-wire"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "Browser-local wire parser WASM for grpc-toolset"
 license = "MIT"

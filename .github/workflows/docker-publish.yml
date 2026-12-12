@@ -28,6 +28,9 @@ jobs:
       - name: Verify tag matches Cargo version
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          echo "Cargo version: v$version"
+          echo "Git tag: ${GITHUB_REF_NAME}"
+          test -n "$version"
           test "v$version" = "${GITHUB_REF_NAME}"
       - name: Check formatting
         run: cargo fmt --all -- --check
